@@ -6,12 +6,16 @@ It is based on Dolphin 2612-93 and is not affiliated with the Dolphin Emulator P
 
 [Download 1.0](https://github.com/AlcaTechRetro/dolphin-duo-lite/releases/latest) | [Changelog](CHANGELOG.md) | [Performance](docs/duo-lite/performance.md) | [Controls](docs/duo-lite/controls.md)
 
-| | | |
-|:-:|:-:|:-:|
-| ![Metroid Prime](docs/duo-lite/screenshots/metroid-prime.jpg) | ![Super Mario Sunshine](docs/duo-lite/screenshots/sunshine.jpg) | ![Super Smash Bros. Melee](docs/duo-lite/screenshots/melee.jpg) |
-| ![Mario Kart: Double Dash](docs/duo-lite/screenshots/mario-kart.jpg) | ![Paper Mario](docs/duo-lite/screenshots/paper-mario.jpg) | ![Rogue Leader](docs/duo-lite/screenshots/rogue-leader.jpg) |
+<p>
+  <img src="docs/duo-lite/screenshots/metroid-prime.jpg" width="32%" alt="Metroid Prime">
+  <img src="docs/duo-lite/screenshots/sunshine.jpg" width="32%" alt="Super Mario Sunshine">
+  <img src="docs/duo-lite/screenshots/melee.jpg" width="32%" alt="Super Smash Bros. Melee">
+  <img src="docs/duo-lite/screenshots/mario-kart.jpg" width="32%" alt="Mario Kart: Double Dash">
+  <img src="docs/duo-lite/screenshots/paper-mario.jpg" width="32%" alt="Paper Mario: The Thousand-Year Door">
+  <img src="docs/duo-lite/screenshots/rogue-leader.jpg" width="32%" alt="Star Wars Rogue Squadron II: Rogue Leader">
+</p>
 
-Screenshots are taken on the console at native resolution.
+Screenshots from the console at native resolution, cropped to 4:3.
 
 ## Performance
 
