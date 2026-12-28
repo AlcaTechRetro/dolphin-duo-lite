@@ -36,7 +36,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.dolphinemu.dolphinemu"
+        applicationId = "org.dolphinemu.duo"
         minSdk = 24
         targetSdk = 37
 
@@ -69,7 +69,7 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
 
-            resValue("string", "app_name_suffixed", "Dolphin Emulator")
+            resValue("string", "app_name_suffixed", "Dolphin Duo Lite")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -100,7 +100,7 @@ android {
         ndk {
             // We only officially support arm64-v8a and x86_64.
             // If you want to try building other ABIs anyway, you need -DENABLE_GENERIC=ON.
-            abiFilters += listOf("arm64-v8a", "x86_64") //, "armeabi-v7a", "x86"
+            abiFilters += listOf("arm64-v8a") //, "armeabi-v7a", "x86"
         }
 
         externalNativeBuild {
@@ -108,12 +108,20 @@ android {
                 arguments(
                     "-DANDROID_STL=c++_static",
                     "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON",
-                    "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+                    "-DCMAKE_BUILD_TYPE=Release",
+                    "-DENABLE_TESTS=OFF",
+                    "-DENABLE_LLVM=OFF",
+                    "-DENABLE_ANALYTICS=OFF",
+                    "-DENABLE_AUTOUPDATE=OFF",
+                    "-DUSE_UPNP=OFF"
                     // , "-DENABLE_GENERIC=ON"
                 )
+                if (System.getenv("DUO_LTO") == "1") {
+                    arguments("-DENABLE_LTO=ON", "-DCMAKE_CXX_FLAGS=-mtune=cortex-a73")
+                }
 
                 // Uncomment the line below if you don't want to build the C++ unit tests
-                //targets("main", "hook_impl", "main_hook", "gsl_alloc_hook", "file_redirect_hook")
+                targets("main", "hook_impl", "main_hook", "gsl_alloc_hook", "file_redirect_hook")
             }
         }
     }
