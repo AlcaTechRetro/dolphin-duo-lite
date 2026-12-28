@@ -4,7 +4,7 @@ Dolphin Duo Lite is a fork of the [Dolphin](https://github.com/dolphin-emu/dolph
 
 It is based on Dolphin 2612-93 and is not affiliated with the Dolphin Emulator Project.
 
-[Download 1.0](https://github.com/AlcaTechRetro/dolphin-duo-lite/releases/latest) | [Changelog](CHANGELOG.md) | [Performance](docs/duo-lite/performance.md) | [Controls](docs/duo-lite/controls.md)
+[Download 1.0](https://github.com/AlcaTechRetro/dolphin-duo-lite/releases/latest) | [Changelog](CHANGELOG.md) | [Performance](docs/duo-lite/performance.md) | [Comparison](docs/duo-lite/comparison.md) | [Controls](docs/duo-lite/controls.md)
 
 <p>
   <img src="docs/duo-lite/screenshots/metroid-prime.jpg" width="32%" alt="Metroid Prime">
@@ -26,6 +26,17 @@ Screenshots from the console at native resolution, cropped to 4:3.
 | Super Mario Sunshine | 24 | 30 | 30 |
 
 Average FPS in one fixed scene per game. Other scenes run faster or slower. See [performance.md](docs/duo-lite/performance.md) for all results.
+
+Compared with reports for other emulators on the same GPU:
+
+| Game | Duo Lite | Others |
+|---|--:|---|
+| Paper Mario: The Thousand-Year Door | 60 | Dolphin 2512: 40 (PAL), MMJR: 25 |
+| F-Zero GX | 21-57 | Dolphin 2509: about half speed (PAL) |
+| The Wind Waker | 28.5-30 | MMJR2: 28-30 (PAL) |
+| Mario Kart: Double Dash | 52-58 | MMJR2: 55-60 (PAL) |
+
+Scenes and settings differ, so treat these as a rough guide. All 12 tested games and the sources are in [comparison.md](docs/duo-lite/comparison.md).
 
 ## Requirements
 
