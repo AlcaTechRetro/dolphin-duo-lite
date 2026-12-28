@@ -157,6 +157,11 @@ bool StagingBuffer::AllocateBuffer(STAGING_BUFFER_TYPE type, VkDeviceSize size,
   }
   else
   {
+    // Adreno drivers invalidate the CPU caches for the whole memory object, not only for the
+    // requested range. Don't share it with anything else.
+    if (type == STAGING_BUFFER_TYPE_READBACK)
+      alloc_create_info.flags |= VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT;
+
     if (type == STAGING_BUFFER_TYPE_UPLOAD)
       alloc_create_info.flags |= VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
     else

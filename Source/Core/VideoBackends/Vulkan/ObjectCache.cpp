@@ -7,9 +7,14 @@
 #include <array>
 #include <type_traits>
 
+#ifdef __linux__
+#include <sys/resource.h>
+#endif
+
 #include "Common/FileUtil.h"
 #include "Common/LinearDiskCache.h"
 #include "Common/MsgHandler.h"
+#include "Common/Thread.h"
 
 #include "VideoBackends/Vulkan/VKStreamBuffer.h"
 #include "VideoBackends/Vulkan/VKTexture.h"
@@ -25,6 +30,7 @@ ObjectCache::ObjectCache() = default;
 
 ObjectCache::~ObjectCache()
 {
+  WaitForPipelineCacheSave();
   DestroyPipelineCache();
   DestroySamplers();
   DestroyPipelineLayouts();
@@ -68,6 +74,7 @@ bool ObjectCache::Initialize()
 
 void ObjectCache::Shutdown()
 {
+  WaitForPipelineCacheSave();
   if (g_ActiveConfig.bShaderCache && m_pipeline_cache != VK_NULL_HANDLE)
     SavePipelineCache();
 }
@@ -523,6 +530,7 @@ public:
 
 bool ObjectCache::CreatePipelineCache()
 {
+  m_pipeline_cache_file_size = 0;
   // Vulkan pipeline caches can be shared between games for shader compile time reduction.
   // This assumes that drivers don't create all pipelines in the cache on load time, only
   // when a lookup occurs that matches a pipeline (or pipeline data) in the cache.
@@ -575,7 +583,10 @@ bool ObjectCache::LoadPipelineCache()
   VkResult res =
       vkCreatePipelineCache(g_vulkan_context->GetDevice(), &info, nullptr, &m_pipeline_cache);
   if (res == VK_SUCCESS)
+  {
+    m_pipeline_cache_file_size = disk_data.size();
     return true;
+  }
 
   // Failed to create pipeline cache, try with it empty.
   LOG_VULKAN_ERROR(res, "vkCreatePipelineCache failed, trying empty cache: ");
@@ -654,39 +665,120 @@ void ObjectCache::DestroyPipelineCache()
 
 void ObjectCache::SavePipelineCache()
 {
-  size_t data_size;
-  VkResult res =
-      vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size, nullptr);
+  using Clock = std::chrono::steady_clock;
+  const auto start_time = Clock::now();
+
+  // The cache can grow between asking for its size and copying it, when another thread is compiling
+  // pipelines. So leave some room, and try again if that was not enough.
+  constexpr size_t EXTRA_SIZE = 256 * 1024;
+  constexpr int MAX_ATTEMPTS = 4;
+  std::vector<u8> data;
+  size_t data_size = 0;
+  VkResult res = VK_INCOMPLETE;
+  for (int attempt = 0; attempt < MAX_ATTEMPTS && res == VK_INCOMPLETE; ++attempt)
+  {
+    res = vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size,
+                                 nullptr);
+    if (res != VK_SUCCESS)
+      break;
+
+    data_size += EXTRA_SIZE;
+    data.resize(data_size);
+    res = vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size,
+                                 data.data());
+  }
   if (res != VK_SUCCESS)
   {
     LOG_VULKAN_ERROR(res, "vkGetPipelineCacheData failed: ");
     return;
   }
-
-  std::vector<u8> data(data_size);
-  res = vkGetPipelineCacheData(g_vulkan_context->GetDevice(), m_pipeline_cache, &data_size,
-                               data.data());
-  if (res != VK_SUCCESS)
-  {
-    LOG_VULKAN_ERROR(res, "vkGetPipelineCacheData failed: ");
+  // Programs are only ever added, so the same size means that the file is up to date.
+  if (data_size == m_pipeline_cache_file_size)
     return;
-  }
+  const auto copied_time = Clock::now();
 
-  // Delete the old cache and re-create.
-  File::Delete(m_pipeline_cache_filename);
+  // Write a new file and then swap it in, so being killed halfway never loses the old cache.
+  const std::string temp_filename = m_pipeline_cache_filename + ".tmp";
+  File::Delete(temp_filename, File::IfAbsentBehavior::NoConsoleWarning);
 
   // We write a single key of 1, with the entire pipeline cache data.
   // Not ideal, but our disk cache class does not support just writing a single blob
   // of data without specifying a key.
   Common::LinearDiskCache<u32, u8> disk_cache;
   PipelineCacheReadIgnoreCallback callback;
-  disk_cache.OpenAndRead(m_pipeline_cache_filename, callback);
-  disk_cache.Append(1, data.data(), static_cast<u32>(data.size()));
+  disk_cache.OpenAndRead(temp_filename, callback);
+  disk_cache.Append(1, data.data(), static_cast<u32>(data_size));
   disk_cache.Close();
+
+  // A short file means that the write failed, e.g. because the storage is full.
+  if (File::GetSize(temp_filename) <= data_size ||
+      !File::Rename(temp_filename, m_pipeline_cache_filename))
+  {
+    ERROR_LOG_FMT(VIDEO, "Failed to write pipeline cache {}", m_pipeline_cache_filename);
+    File::Delete(temp_filename, File::IfAbsentBehavior::NoConsoleWarning);
+    return;
+  }
+
+  m_pipeline_cache_file_size = data_size;
+  const auto to_ms = [](Clock::duration d) {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(d).count();
+  };
+  // A notice, as saves are rare and their cost matters on slow devices.
+  NOTICE_LOG_FMT(VIDEO, "Saved pipeline cache: {} bytes, get {} ms, write {} ms", data_size,
+                 to_ms(copied_time - start_time), to_ms(Clock::now() - copied_time));
+}
+
+void ObjectCache::AutoSavePipelineCache()
+{
+  const u32 created = m_pipelines_created.load(std::memory_order_relaxed);
+  if (created == m_pipelines_saved)
+    return;
+
+  const auto now = std::chrono::steady_clock::now();
+  if (created != m_pipelines_seen)
+  {
+    if (m_pipelines_seen == m_pipelines_saved)
+      m_first_unsaved_time = now;
+    m_pipelines_seen = created;
+    m_last_pipeline_time = now;
+  }
+
+  // Wait for a quiet moment, but not forever if the game keeps compiling a few at a time.
+  if (now - m_last_pipeline_time < std::chrono::seconds(2) &&
+      now - m_first_unsaved_time < std::chrono::seconds(20))
+  {
+    return;
+  }
+
+  if (!g_ActiveConfig.bShaderCache || m_pipeline_cache == VK_NULL_HANDLE ||
+      m_pipeline_cache_saving.load(std::memory_order_acquire))
+  {
+    return;
+  }
+
+  WaitForPipelineCacheSave();
+  m_pipelines_saved = created;
+  m_pipeline_cache_saving.store(true, std::memory_order_relaxed);
+  m_pipeline_cache_save_thread = std::thread([this] {
+    Common::SetCurrentThreadName("VK cache save");
+#ifdef __linux__
+    // On Linux this applies to the calling thread only.
+    setpriority(PRIO_PROCESS, 0, 10);
+#endif
+    SavePipelineCache();
+    m_pipeline_cache_saving.store(false, std::memory_order_release);
+  });
+}
+
+void ObjectCache::WaitForPipelineCacheSave()
+{
+  if (m_pipeline_cache_save_thread.joinable())
+    m_pipeline_cache_save_thread.join();
 }
 
 void ObjectCache::ReloadPipelineCache()
 {
+  WaitForPipelineCacheSave();
   SavePipelineCache();
 
   if (g_ActiveConfig.bShaderCache)

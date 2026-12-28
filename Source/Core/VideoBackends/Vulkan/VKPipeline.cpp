@@ -430,6 +430,7 @@ std::unique_ptr<VKPipeline> VKPipeline::Create(const AbstractPipelineConfig& con
     LOG_VULKAN_ERROR(res, "vkCreateGraphicsPipelines failed: ");
     return VK_NULL_HANDLE;
   }
+  g_object_cache->OnPipelineCreated();
 
   return std::make_unique<VKPipeline>(config, pipeline, pipeline_layout, config.usage);
 }

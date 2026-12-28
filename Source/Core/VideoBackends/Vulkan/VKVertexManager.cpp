@@ -4,6 +4,8 @@
 #include "VideoBackends/Vulkan/VKVertexManager.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstring>
 
 #include "Common/Align.h"
 #include "Common/CommonTypes.h"
@@ -21,7 +23,11 @@
 #include "VideoCommon/IndexGenerator.h"
 #include "VideoCommon/PixelShaderManager.h"
 #include "VideoCommon/Statistics.h"
+#include "VideoCommon/NativeVertexFormat.h"
+#include "VideoCommon/VertexLoaderManager.h"
 #include "VideoCommon/VertexShaderManager.h"
+#include "VideoCommon/VideoConfig.h"
+#include "VideoCommon/XFMemory.h"
 
 namespace Vulkan
 {
@@ -206,14 +212,46 @@ void VertexManager::UpdateVertexShaderConstants()
   auto& system = Core::System::GetInstance();
   auto& vertex_shader_manager = system.GetVertexShaderManager();
 
-  if (!vertex_shader_manager.dirty || !ReserveConstantStorage())
+  // The matrix arrays make up most of the constants, but are only read by shaders for vertices with
+  // matrix indices, or when dual texture transforms are enabled. Skip copying them otherwise.
+  const auto& constants = vertex_shader_manager.constants;
+  const u32 components = VertexLoaderManager::g_current_components | constants.components;
+  const bool needs_transform_matrices =
+      (components & (VB_HAS_POSMTXIDX | VB_HAS_TEXMTXIDXALL)) != 0 || g_ActiveConfig.bGraphicMods;
+  const bool needs_post_matrices = xfmem.dualTexTrans.enabled ||
+                                   constants.xfmem_dualTexInfo != 0 ||
+                                   g_ActiveConfig.bGraphicMods;
+
+  const bool missing_matrices = (needs_transform_matrices && !m_vs_transform_matrices_uploaded) ||
+                                (needs_post_matrices && !m_vs_post_matrices_uploaded);
+  if ((!vertex_shader_manager.dirty && !missing_matrices) || !ReserveConstantStorage())
     return;
 
   StateTracker::GetInstance()->SetGXUniformBuffer(
       UBO_DESCRIPTOR_SET_BINDING_VS, m_uniform_stream_buffer->GetBuffer(),
       m_uniform_stream_buffer->GetCurrentOffset(), sizeof(VertexShaderConstants));
-  std::memcpy(m_uniform_stream_buffer->GetCurrentHostPointer(), &vertex_shader_manager.constants,
-              sizeof(VertexShaderConstants));
+
+  constexpr size_t transform_start = offsetof(VertexShaderConstants, transformmatrices);
+  constexpr size_t post_start = offsetof(VertexShaderConstants, posttransformmatrices);
+  constexpr size_t tail_start = offsetof(VertexShaderConstants, pixelcentercorrection);
+  static_assert(transform_start < post_start && post_start < tail_start);
+  static_assert(offsetof(VertexShaderConstants, normalmatrices) > transform_start &&
+                offsetof(VertexShaderConstants, normalmatrices) < post_start);
+
+  u8* const dst = m_uniform_stream_buffer->GetCurrentHostPointer();
+  const u8* const src = reinterpret_cast<const u8*>(&constants);
+  const auto copy_range = [dst, src](size_t start, size_t end) {
+    std::memcpy(dst + start, src + start, end - start);
+  };
+  copy_range(0, transform_start);
+  if (needs_transform_matrices)
+    copy_range(transform_start, post_start);
+  if (needs_post_matrices)
+    copy_range(post_start, tail_start);
+  copy_range(tail_start, sizeof(VertexShaderConstants));
+  m_vs_transform_matrices_uploaded = needs_transform_matrices;
+  m_vs_post_matrices_uploaded = needs_post_matrices;
+
   m_uniform_stream_buffer->CommitMemory(sizeof(VertexShaderConstants));
   ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, sizeof(VertexShaderConstants));
   vertex_shader_manager.dirty = false;
@@ -365,6 +403,8 @@ void VertexManager::UploadAllConstants()
 
   // Clear dirty flags
   vertex_shader_manager.dirty = false;
+  m_vs_transform_matrices_uploaded = true;
+  m_vs_post_matrices_uploaded = true;
   geometry_shader_manager.dirty = false;
   pixel_shader_manager.dirty = false;
 }

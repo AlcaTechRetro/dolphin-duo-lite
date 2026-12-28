@@ -922,6 +922,20 @@ void VKStagingTexture::CopyFromTexture(const AbstractTexture* src,
                          VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, m_staging_buffer->GetBuffer(), 1,
                          &image_copy);
 
+  // Remember which part of the buffer has to be made visible to the CPU. The staging textures are
+  // often much larger than the copy, and invalidating CPU caches for all of it is very slow on
+  // devices without coherent cached memory.
+  if (src_rect.GetWidth() > 0 && src_rect.GetHeight() > 0)
+  {
+    const VkDeviceSize begin = image_copy.bufferOffset;
+    const VkDeviceSize end =
+        begin + static_cast<VkDeviceSize>(src_rect.GetHeight() - 1) * m_config.GetStride() +
+        static_cast<VkDeviceSize>(src_rect.GetWidth()) * m_texel_size;
+    const bool empty = m_readback_begin == m_readback_end;
+    m_readback_begin = empty ? begin : std::min(m_readback_begin, begin);
+    m_readback_end = empty ? end : std::max(m_readback_end, end);
+  }
+
   // Restore old source texture layout.
   src_tex->TransitionToLayout(g_command_buffer_mgr->GetCurrentCommandBuffer(), old_layout);
 
@@ -1051,7 +1065,12 @@ void VKStagingTexture::Flush()
 
   // For readback textures, invalidate the CPU cache as there is new data there.
   if (m_type == StagingTextureType::Readback || m_type == StagingTextureType::Mutable)
-    m_staging_buffer->InvalidateCPUCache();
+  {
+    if (m_readback_begin != m_readback_end)
+      m_staging_buffer->InvalidateCPUCache(m_readback_begin, m_readback_end - m_readback_begin);
+  }
+  m_readback_begin = 0;
+  m_readback_end = 0;
 
   m_needs_flush = false;
 }

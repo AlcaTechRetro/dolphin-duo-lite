@@ -102,6 +102,7 @@ CreateShaderObject(ShaderStage stage, ShaderCompiler::SPIRVCodeVector spv, std::
     LOG_VULKAN_ERROR(res, "vkCreateComputePipelines failed: ");
     return nullptr;
   }
+  g_object_cache->OnPipelineCreated();
 
   return std::make_unique<VKShader>(std::move(spv), pipeline, name);
 }

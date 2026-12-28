@@ -266,8 +266,38 @@ void StateTracker::UnbindTexture(VkImageView view)
   }
 }
 
+StateTracker::SamplerSetCacheEntry& StateTracker::GetSamplerSetCacheEntry()
+{
+  u64 hash = 0;
+  for (const VkDescriptorImageInfo& it : m_bindings.samplers)
+  {
+    hash = (hash ^ (u64)it.imageView) * 0x9E3779B97F4A7C15ULL;
+    hash = (hash ^ (hash >> 32) ^ (u64)it.sampler) * 0x9E3779B97F4A7C15ULL;
+  }
+  return m_sampler_set_cache[(hash >> 40) % m_sampler_set_cache.size()];
+}
+
+bool StateTracker::SamplersEqual(
+    const SamplerSetCacheEntry& entry,
+    const std::array<VkDescriptorImageInfo, VideoCommon::MAX_PIXEL_SHADER_SAMPLERS>& samplers)
+{
+  for (size_t i = 0; i < samplers.size(); i++)
+  {
+    if (entry.samplers[i].imageView != samplers[i].imageView ||
+        entry.samplers[i].sampler != samplers[i].sampler ||
+        entry.samplers[i].imageLayout != samplers[i].imageLayout)
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
 void StateTracker::InvalidateCachedState()
 {
+  // The sets belong to the previous command buffer.
+  for (SamplerSetCacheEntry& entry : m_sampler_set_cache)
+    entry.set = VK_NULL_HANDLE;
   m_gx_descriptor_sets.fill(VK_NULL_HANDLE);
   m_utility_descriptor_sets.fill(VK_NULL_HANDLE);
   m_compute_descriptor_set = VK_NULL_HANDLE;
@@ -520,19 +550,29 @@ void StateTracker::UpdateGXDescriptorSet()
 
   if (m_dirty_flags & DIRTY_FLAG_GX_SAMPLERS || m_gx_descriptor_sets[1] == VK_NULL_HANDLE)
   {
-    m_gx_descriptor_sets[1] = g_command_buffer_mgr->AllocateDescriptorSet(
-        g_object_cache->GetDescriptorSetLayout(DESCRIPTOR_SET_LAYOUT_STANDARD_SAMPLERS));
+    SamplerSetCacheEntry& cached = GetSamplerSetCacheEntry();
+    if (cached.set != VK_NULL_HANDLE && SamplersEqual(cached, m_bindings.samplers))
+    {
+      m_gx_descriptor_sets[1] = cached.set;
+    }
+    else
+    {
+      m_gx_descriptor_sets[1] = g_command_buffer_mgr->AllocateDescriptorSet(
+          g_object_cache->GetDescriptorSetLayout(DESCRIPTOR_SET_LAYOUT_STANDARD_SAMPLERS));
 
-    writes[num_writes++] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-                            nullptr,
-                            m_gx_descriptor_sets[1],
-                            0,
-                            0,
-                            static_cast<u32>(VideoCommon::MAX_PIXEL_SHADER_SAMPLERS),
-                            VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-                            m_bindings.samplers.data(),
-                            nullptr,
-                            nullptr};
+      writes[num_writes++] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+                              nullptr,
+                              m_gx_descriptor_sets[1],
+                              0,
+                              0,
+                              static_cast<u32>(VideoCommon::MAX_PIXEL_SHADER_SAMPLERS),
+                              VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                              m_bindings.samplers.data(),
+                              nullptr,
+                              nullptr};
+      cached.samplers = m_bindings.samplers;
+      cached.set = m_gx_descriptor_sets[1];
+    }
     m_dirty_flags = (m_dirty_flags & ~DIRTY_FLAG_GX_SAMPLERS) | DIRTY_FLAG_DESCRIPTOR_SETS;
   }
 

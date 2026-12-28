@@ -123,6 +123,10 @@ private:
   VkImage m_linear_image = VK_NULL_HANDLE;
   VmaAllocation m_linear_image_alloc = VK_NULL_HANDLE;
   u64 m_flush_fence_counter = 0;
+
+  // Byte range of the staging buffer written by the GPU since the last flush.
+  VkDeviceSize m_readback_begin = 0;
+  VkDeviceSize m_readback_end = 0;
 };
 
 class VKFramebuffer final : public AbstractFramebuffer

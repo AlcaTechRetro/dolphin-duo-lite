@@ -54,5 +54,9 @@ protected:
   std::unique_ptr<StreamBuffer> m_texel_stream_buffer;
   std::array<VkBufferView, NUM_TEXEL_BUFFER_FORMATS> m_texel_buffer_views = {};
   u32 m_uniform_buffer_reserve_size = 0;
+
+  // Whether the bound vertex constants include the large matrix arrays.
+  bool m_vs_transform_matrices_uploaded = false;
+  bool m_vs_post_matrices_uploaded = false;
 };
 }  // namespace Vulkan

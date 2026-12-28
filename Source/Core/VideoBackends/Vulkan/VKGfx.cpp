@@ -332,6 +332,8 @@ void VKGfx::PresentBackbuffer()
 
   // New cmdbuffer, so invalidate state.
   StateTracker::GetInstance()->InvalidateCachedState();
+
+  g_object_cache->AutoSavePipelineCache();
 }
 
 void VKGfx::SetFullscreen(bool enable_fullscreen)

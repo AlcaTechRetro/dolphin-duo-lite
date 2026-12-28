@@ -149,6 +149,18 @@ private:
     std::array<VkDescriptorImageInfo, VideoCommon::MAX_COMPUTE_SHADER_SAMPLERS> image_textures;
   } m_bindings = {};
   std::array<VkDescriptorSet, NUM_GX_DESCRIPTOR_SETS> m_gx_descriptor_sets = {};
+
+  // Sampler descriptor sets already written for the current command buffer.
+  struct SamplerSetCacheEntry
+  {
+    std::array<VkDescriptorImageInfo, VideoCommon::MAX_PIXEL_SHADER_SAMPLERS> samplers;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+  };
+  SamplerSetCacheEntry& GetSamplerSetCacheEntry();
+  static bool SamplersEqual(const SamplerSetCacheEntry& entry,
+                            const std::array<VkDescriptorImageInfo,
+                                             VideoCommon::MAX_PIXEL_SHADER_SAMPLERS>& samplers);
+  std::array<SamplerSetCacheEntry, 128> m_sampler_set_cache = {};
   std::array<VkDescriptorSet, NUM_UTILITY_DESCRIPTOR_SETS> m_utility_descriptor_sets = {};
   VkDescriptorSet m_compute_descriptor_set = VK_NULL_HANDLE;
 

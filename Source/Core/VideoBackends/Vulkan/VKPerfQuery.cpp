@@ -3,6 +3,7 @@
 
 #include "VideoBackends/Vulkan/VKPerfQuery.h"
 
+#include <algorithm>
 #include <cstring>
 
 #include "Common/Assert.h"
@@ -12,6 +13,7 @@
 #include "VideoBackends/Vulkan/StateTracker.h"
 #include "VideoBackends/Vulkan/VKGfx.h"
 #include "VideoBackends/Vulkan/VulkanContext.h"
+#include "VideoCommon/AsyncRequests.h"
 #include "VideoCommon/FramebufferManager.h"
 #include "VideoCommon/VideoCommon.h"
 #include "VideoCommon/VideoConfig.h"
@@ -58,6 +60,11 @@ void PerfQuery::EnableQuery(PerfQueryGroup group)
     DEBUG_ASSERT(!entry.has_value);
     entry.has_value = true;
     entry.query_group = group;
+    if (m_deferred.load(std::memory_order_relaxed))
+    {
+      entry.measurement = m_first_measurement + m_measurements.size() - 1;
+      ++m_measurements.back().outstanding_queries;
+    }
 
     // Use precise queries if supported, otherwise boolean (which will be incorrect).
     VkQueryControlFlags flags =
@@ -83,8 +90,85 @@ void PerfQuery::DisableQuery(PerfQueryGroup group)
   }
 }
 
+void PerfQuery::StartDeferredMeasurement()
+{
+  const bool new_frame = m_frame_serial != m_measurement_frame;
+  m_measurement_frame = m_frame_serial;
+
+  // Reading back ends the render pass, so only do that once per frame.
+  if (new_frame)
+    ReadbackQueries();
+
+  const u32 slot =
+      new_frame ? 0 : std::min(m_measurements.back().slot + 1, NUM_DEFERRED_SLOTS - 1);
+  PushMeasurement(slot, true);
+  PublishDeferredMeasurements();
+}
+
+void PerfQuery::PushMeasurement(u32 slot, bool publish)
+{
+  m_measurements.push_back({.slot = slot, .publish = publish});
+  m_current_slot.store(slot, std::memory_order_relaxed);
+  // Not for the part after the first read, so that the following reads don't count as first reads.
+  if (publish)
+    m_reset_serial.fetch_add(1, std::memory_order_release);
+}
+
+void PerfQuery::EndDeferredMeasurement()
+{
+  // The game reads several registers per measurement, but only the first read matters.
+  const u64 serial = m_reset_serial.load(std::memory_order_acquire);
+  if (serial == m_last_read_reset)
+    return;
+  m_last_read_reset = serial;
+
+  // Before the event is pushed, as handling it can publish new results.
+  const auto& results = m_deferred_results[m_current_slot.load(std::memory_order_relaxed)];
+  for (size_t i = 0; i < m_deferred_snapshot.size(); ++i)
+    m_deferred_snapshot[i] = results[i].load(std::memory_order_relaxed);
+
+  AsyncRequests::GetInstance()->PushEvent([this, serial] {
+    // Nothing to do if the game has reset the counters in the meantime.
+    if (!m_deferred.load(std::memory_order_relaxed) ||
+        serial != m_reset_serial.load(std::memory_order_relaxed) ||
+        !m_measurements.back().publish)
+    {
+      return;
+    }
+    PushMeasurement(m_measurements.back().slot, false);
+    PublishDeferredMeasurements();
+  });
+}
+
+void PerfQuery::PublishDeferredMeasurements()
+{
+  while (m_measurements.size() > 1 && m_measurements.front().outstanding_queries == 0)
+  {
+    const Measurement& measurement = m_measurements.front();
+    for (size_t i = 0; measurement.publish && i < measurement.values.size(); ++i)
+    {
+      m_deferred_results[measurement.slot][i].store(measurement.values[i],
+                                                    std::memory_order_relaxed);
+    }
+    m_measurements.pop_front();
+    ++m_first_measurement;
+  }
+}
+
 void PerfQuery::ResetQuery()
 {
+  if (m_deferred.load(std::memory_order_relaxed) && g_ActiveConfig.bDeferPerfQueries)
+  {
+    StartDeferredMeasurement();
+    return;
+  }
+
+  m_deferred.store(g_ActiveConfig.bDeferPerfQueries, std::memory_order_relaxed);
+  // Continue the serial numbers, so that pending events don't match the new measurement.
+  m_first_measurement += m_measurements.size();
+  m_measurements.clear();
+  PushMeasurement(0, true);
+
   m_query_count.store(0, std::memory_order_relaxed);
   m_query_readback_pos = 0;
   m_query_next_pos = 0;
@@ -101,23 +185,32 @@ void PerfQuery::ResetQuery()
 
 u32 PerfQuery::GetQueryResult(PerfQueryType type)
 {
+  std::array<u32, PQG_NUM_MEMBERS> results;
+  if (IsDeferred())
+  {
+    results = m_deferred_snapshot;
+  }
+  else
+  {
+    for (size_t i = 0; i < results.size(); ++i)
+      results[i] = m_results[i].load(std::memory_order_relaxed);
+  }
   u32 result = 0;
   if (type == PQ_ZCOMP_INPUT_ZCOMPLOC || type == PQ_ZCOMP_OUTPUT_ZCOMPLOC)
   {
-    result = m_results[PQG_ZCOMP_ZCOMPLOC].load(std::memory_order_relaxed);
+    result = results[PQG_ZCOMP_ZCOMPLOC];
   }
   else if (type == PQ_ZCOMP_INPUT || type == PQ_ZCOMP_OUTPUT)
   {
-    result = m_results[PQG_ZCOMP].load(std::memory_order_relaxed);
+    result = results[PQG_ZCOMP];
   }
   else if (type == PQ_BLEND_INPUT)
   {
-    result = m_results[PQG_ZCOMP].load(std::memory_order_relaxed) +
-             m_results[PQG_ZCOMP_ZCOMPLOC].load(std::memory_order_relaxed);
+    result = results[PQG_ZCOMP] + results[PQG_ZCOMP_ZCOMPLOC];
   }
   else if (type == PQ_EFB_COPY_CLOCKS)
   {
-    result = m_results[PQG_EFB_COPY_CLOCKS].load(std::memory_order_relaxed);
+    result = results[PQG_EFB_COPY_CLOCKS];
   }
 
   return result / 4;
@@ -134,6 +227,11 @@ void PerfQuery::FlushResults()
 bool PerfQuery::IsFlushed() const
 {
   return m_query_count.load(std::memory_order_relaxed) == 0;
+}
+
+bool PerfQuery::IsDeferred() const
+{
+  return m_deferred.load(std::memory_order_relaxed);
 }
 
 bool PerfQuery::CreateQueryPool()
@@ -221,8 +319,17 @@ void PerfQuery::ReadbackQueries(u32 query_count)
                             g_framebuffer_manager->GetEFBHeight();
     if (g_ActiveConfig.iMultisamples > 1)
       native_res_result /= g_ActiveConfig.iMultisamples;
-    m_results[entry.query_group].fetch_add(static_cast<u32>(native_res_result),
-                                           std::memory_order_relaxed);
+    if (m_deferred.load(std::memory_order_relaxed))
+    {
+      Measurement& measurement = m_measurements[entry.measurement - m_first_measurement];
+      measurement.values[entry.query_group] += static_cast<u32>(native_res_result);
+      --measurement.outstanding_queries;
+    }
+    else
+    {
+      m_results[entry.query_group].fetch_add(static_cast<u32>(native_res_result),
+                                             std::memory_order_relaxed);
+    }
   }
 
   m_query_readback_pos = (m_query_readback_pos + query_count) % PERF_QUERY_BUFFER_SIZE;
