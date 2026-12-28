@@ -16,6 +16,7 @@
 #include "Common/StringUtil.h"
 #include "Common/Swap.h"
 
+#include "Core/HW/GPFifo.h"
 #include "Core/PowerPC/Gekko.h"
 #include "Core/PowerPC/JitArm64/Jit_Util.h"
 #include "Core/PowerPC/JitArmCommon/BackPatch.h"
@@ -52,6 +53,47 @@ void JitArm64::DoBacktrace(uintptr_t access_address, SContext* ctx)
   }
 
   ERROR_LOG_FMT(DYNA_REC, "Full block: {}", pc_memory);
+}
+
+// Used by the quantized store routines, as games send vertex data to the GPU with them. Going
+// through the MMU for each value is slow, mostly because of all the registers that get saved.
+//
+// Input: CheckIfSafeAddress has left the entry of the DBAT table for the address in W1.
+// Debugger watchpoints on the gather pipe are not checked for writes done here.
+//
+// Clobbers X0, X1, D1 and flags. Returns from the routine if the write has been done. Otherwise the
+// value and the address are untouched, and the code after this must do the write.
+void JitArm64::EmitGatherPipeWriteForRoutine(u32 flags, ARM64Reg RS, ARM64Reg addr)
+{
+  const u32 access_size = BackPatchInfo::GetFlagSize(flags);
+  const u32 access_bytes = access_size / 8;
+
+  // Translate the address. If it isn't mapped, the entry is 0 and the comparison below fails.
+  BFI(ARM64Reg::W1, EncodeRegTo32(addr), 0, PowerPC::BAT_INDEX_SHIFT);
+  MOVI2R(ARM64Reg::W0, GPFifo::GATHER_PIPE_PHYSICAL_ADDRESS);
+  CMP(ARM64Reg::W1, ARM64Reg::W0);
+  FixupBranch not_gather_pipe = B(CC_NEQ);
+
+  // The DBAT table only applies if address translation is on.
+  LDR(IndexType::Unsigned, ARM64Reg::W0, PPC_REG, PPCSTATE_OFF(msr));
+  FixupBranch no_translation = TBZ(ARM64Reg::W0, UReg_MSR{}.DR.StartBit());
+
+  // Leave the write that completes a burst to GPFifoManager, which then sends the burst.
+  static_assert(PPCSTATE_OFF(gather_pipe_ptr) + 8 == PPCSTATE_OFF(gather_pipe_base_ptr));
+  LDP(IndexType::Signed, ARM64Reg::X0, ARM64Reg::X1, PPC_REG, PPCSTATE_OFF(gather_pipe_ptr));
+  SUB(ARM64Reg::X1, ARM64Reg::X0, ARM64Reg::X1);
+  CMP(ARM64Reg::X1, GPFifo::GATHER_PIPE_SIZE - access_bytes);
+  FixupBranch completes_burst = B(CC_HS);
+
+  const ARM64Reg value =
+      ByteswapBeforeStore(this, &m_float_emit, ARM64Reg::D1, EncodeRegToDouble(RS), flags, true);
+  m_float_emit.STR(access_size, IndexType::Post, value, ARM64Reg::X0, access_bytes);
+  STR(IndexType::Unsigned, ARM64Reg::X0, PPC_REG, PPCSTATE_OFF(gather_pipe_ptr));
+  RET(ARM64Reg::X30);
+
+  SetJumpTarget(not_gather_pipe);
+  SetJumpTarget(no_translation);
+  SetJumpTarget(completes_burst);
 }
 
 void JitArm64::EmitBackpatchRoutine(u32 flags, MemAccessMode mode, ARM64Reg RS, ARM64Reg addr,
@@ -172,6 +214,12 @@ void JitArm64::EmitBackpatchRoutine(u32 flags, MemAccessMode mode, ARM64Reg RS, 
 
     if (slow_access_fixup)
       SetJumpTarget(*slow_access_fixup);
+
+    if (slow_access_fixup && jo.fastmem && jo.optimizeGatherPipe && emitting_routine &&
+        (flags & BackPatchInfo::FLAG_STORE) && (flags & BackPatchInfo::FLAG_FLOAT))
+    {
+      EmitGatherPipeWriteForRoutine(flags, RS, addr);
+    }
 
     const ARM64Reg temp_gpr = ARM64Reg::W1;
     const int temp_gpr_index = DecodeReg(temp_gpr);

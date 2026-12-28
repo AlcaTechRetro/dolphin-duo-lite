@@ -36,6 +36,9 @@ enum class BranchAction : u8
   // emulation should skip directly to timing handling, as interrupts are the only thing that can
   // change the loop's effects.
   IdleLoop,
+  // The branch goes back to a call of OSYieldThread: the game is waiting for an interrupt (often the
+  // one for a finished frame) while letting other threads run.
+  YieldLoop,
 };
 
 struct CodeOp  // 16B
@@ -211,6 +214,7 @@ private:
   void ReorderInstructions(u32 instructions, CodeOp* code) const;
   void SetInstructionStats(CodeBlock* block, CodeOp* code, const GekkoOPInfo* opinfo) const;
   bool IsBusyWaitLoop(CodeBlock* block, CodeOp* code, size_t instructions) const;
+  bool IsYieldLoop(const CodeOp& branch) const;
 
   // Options
   u32 m_options = 0;

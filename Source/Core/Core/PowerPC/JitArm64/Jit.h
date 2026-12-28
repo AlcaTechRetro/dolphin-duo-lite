@@ -5,6 +5,9 @@
 
 #include <cstddef>
 #include <map>
+#ifdef __SWITCH__
+#include <memory_resource>
+#endif
 #include <optional>
 #include <vector>
 
@@ -280,6 +283,8 @@ protected:
                             Arm64Gen::ARM64Reg addr, BitSet32 gprs_to_push = BitSet32(0),
                             BitSet32 fprs_to_push = BitSet32(0), bool emitting_routine = false);
 
+  void EmitGatherPipeWriteForRoutine(u32 flags, Arm64Gen::ARM64Reg RS, Arm64Gen::ARM64Reg addr);
+
   // temp_gpr must be a valid register, but temp_fpr can be INVALID_REG.
   void FlushPPCStateBeforeSlowAccess(Arm64Gen::ARM64Reg temp_gpr, Arm64Gen::ARM64Reg temp_fpr);
 
@@ -304,7 +309,13 @@ protected:
 
   void DoDownCount();
   void Cleanup();
+  void EmitUpdatePerformanceMonitor();
   void ResetStack();
+
+#ifdef __SWITCH__
+  void EmitBeforeHostCall() override;
+  void EmitAfterHostCall() override;
+#endif
 
   void FreeRanges();
   void GenerateAsmAndResetFreeMemoryRanges();
@@ -338,6 +349,15 @@ protected:
   void WriteBranchWatchDestInRegister(u32 origin, Arm64Gen::ARM64Reg destination,
                                       UGeckoInstruction inst, BitSet32 gpr_caller_save,
                                       BitSet32 fpr_caller_save);
+
+  void ClearSPRSources();
+  void InvalidateSPRSources(BitSet32 written_gprs);
+  BitSet32 GetSPRSourceGPRs() const;
+  void LoadBranchTargetFromSPR(Arm64Gen::ARM64Reg dest, u32 spr);
+
+  Arm64Gen::ARM64Reg BeginGatherPipeWrite();
+  void EndGatherPipeWrite(Arm64Gen::ARM64Reg ptr);
+  void FlushGatherPipePtr();
 
   // Exits
   void
@@ -406,6 +426,11 @@ protected:
   Arm64FPRCache fpr;
 
   JitCommon::ConstantPropagation m_constant_propagation;
+
+  int m_lr_source_gpr = -1;
+  int m_ctr_source_gpr = -1;
+
+  Arm64Gen::ARM64Reg m_gather_pipe_ptr_reg = Arm64Gen::ARM64Reg::INVALID_REG;
 
   JitArm64BlockCache blocks{*this};
 

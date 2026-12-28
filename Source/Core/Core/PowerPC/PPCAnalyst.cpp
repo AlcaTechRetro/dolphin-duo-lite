@@ -744,7 +744,7 @@ void PPCAnalyzer::SetInstructionStats(CodeBlock* block, CodeOp* code,
   }
 }
 
-static bool DoesBranchUseCtr(CodeOp* code)
+static bool DoesBranchUseCtr(const CodeOp* code)
 {
   if (code->inst.OPCD == 16 ||                                // bcx
       (code->inst.OPCD == 19 && code->inst.SUBOP10 == 16) ||  // bclrx
@@ -753,6 +753,72 @@ static bool DoesBranchUseCtr(CodeOp* code)
     return !(code->inst.BO & BO_DONT_DECREMENT_FLAG);
   else
     return false;
+}
+
+// Recognizes the SDK function OSYieldThread:
+//   enabled = OSDisableInterrupts(); SelectThread(TRUE); OSRestoreInterrupts(enabled);
+static bool IsYieldFunction(PowerPC::MMU& mmu, u32 address)
+{
+  constexpr u32 MAX_LENGTH = 18;
+  constexpr u32 LI_R3_1 = 0x38600001;
+  constexpr u32 BLR = 0x4e800020;
+
+  int calls = 0;
+  bool selects_thread = false;
+  u32 previous = 0;
+  for (u32 i = 0; i < MAX_LENGTH; ++i)
+  {
+    const auto result = mmu.TryReadInstruction(address + i * 4);
+    if (!result.valid)
+      return false;
+    if (result.hex == BLR)
+      return calls == 3 && selects_thread;
+
+    const UGeckoInstruction inst = result.hex;
+    if (inst.OPCD == 16 || (inst.OPCD == 18 && !inst.LK))
+      return false;
+    if (inst.OPCD == 18)
+    {
+      ++calls;
+      if (calls == 2)
+        selects_thread = previous == LI_R3_1;
+    }
+    previous = result.hex;
+  }
+  return false;
+}
+
+// Detects loops of the form "while (condition in memory) OSYieldThread();". The compiler places the
+// call first and enters the loop at the check, so the branch at the end goes back to the call.
+bool PPCAnalyzer::IsYieldLoop(const CodeOp& branch) const
+{
+  constexpr u32 MAX_LOOP_BYTES = 8 * 4;
+  const u32 target = branch.branchTo;
+  if (branch.inst.LK || DoesBranchUseCtr(&branch) || target >= branch.address ||
+      branch.address - target > MAX_LOOP_BYTES)
+  {
+    return false;
+  }
+
+  auto& mmu = Core::System::GetInstance().GetMMU();
+  const auto call = mmu.TryReadInstruction(target);
+  if (!call.valid)
+    return false;
+  const UGeckoInstruction call_inst = call.hex;
+  if (call_inst.OPCD != 18 || !call_inst.LK || call_inst.AA)
+    return false;
+
+  for (u32 address = target + 4; address < branch.address; address += 4)
+  {
+    const auto result = mmu.TryReadInstruction(address);
+    if (!result.valid)
+      return false;
+    const OpType type = PPCTables::GetOpInfo(result.hex, address)->type;
+    if (type != OpType::Integer && type != OpType::Load)
+      return false;
+  }
+
+  return IsYieldFunction(mmu, target + SignExt26(call_inst.LI << 2));
 }
 
 bool PPCAnalyzer::IsBusyWaitLoop(CodeBlock* block, CodeOp* code, size_t instructions) const
@@ -969,6 +1035,8 @@ u32 PPCAnalyzer::Analyze(u32 address, CodeBlock* block, CodeBuffer* buffer,
 
     if (code[i].branchTo == block->m_address && IsBusyWaitLoop(block, code, i))
       code[i].branchAction = BranchAction::IdleLoop;
+    else if (inst.OPCD == 16 && IsYieldLoop(code[i]))
+      code[i].branchAction = BranchAction::YieldLoop;
 
     if (follow && code[i].branchAction != BranchAction::IdleLoop &&
         numFollows < BRANCH_FOLLOWING_THRESHOLD)
