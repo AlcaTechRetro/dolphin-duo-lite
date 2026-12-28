@@ -4,8 +4,10 @@
 #include "Core/CoreTiming.h"
 
 #include <algorithm>
+#include <chrono>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -142,6 +144,7 @@ void CoreTimingManager::RefreshConfig()
                                                        1.0f);
   m_config_oc_inv_factor = 1.0f / m_config_oc_factor;
   m_config_sync_on_skip_idle = Config::Get(Config::MAIN_SYNC_ON_SKIP_IDLE);
+  m_config_skip_yield_loops = Config::Get(Config::MAIN_SKIP_YIELD_LOOPS);
   m_config_rush_frame_presentation = Config::Get(Config::MAIN_RUSH_FRAME_PRESENTATION);
 
   // We don't want to skip so much throttling that the audio buffer overfills.
@@ -587,6 +590,59 @@ void CoreTimingManager::Idle()
   ppc_state.downcount = 0;
 }
 
+void CoreTimingManager::YieldIdle()
+{
+  if (!m_config_skip_yield_loops)
+    return;
+
+  auto& fifo = m_system.GetFifo();
+  if (!m_system.IsDualCoreMode() || fifo.UseDeterministicGPUThread() || fifo.UseSyncGPU())
+  {
+    Idle();
+    return;
+  }
+
+  // Usually the game waits for the next vertical blank and the GPU thread is already busy with the
+  // following frame, so emulated time can simply be skipped. But if the loop is still going after a
+  // full frame, the game is most likely waiting for the GPU. Then block until the GPU thread has
+  // something for us or has run out of work, as skipping more time would make the game drop frames.
+  const u64 now = GetTicks();
+  const u64 ticks_per_second = m_system.GetSystemTimers().GetTicksPerSecond();
+  if (now - m_last_yield_idle > ticks_per_second / 5000)
+    m_yield_wait_start = now;
+  m_last_yield_idle = now;
+
+  if (now - m_yield_wait_start > ticks_per_second / 60)
+  {
+    // The time limit makes sure that pausing and stopping always work.
+    constexpr int SPIN_COUNT = 64;
+    const TimePoint deadline = Clock::now() + std::chrono::milliseconds(4);
+    for (int i = 0; m_ts_queue.Empty() && !fifo.IsGpuThreadDone(); ++i)
+    {
+      if (i < SPIN_COUNT)
+      {
+        std::this_thread::yield();
+        continue;
+      }
+      if (Clock::now() >= deadline)
+        return;
+      std::this_thread::sleep_for(std::chrono::microseconds(30));
+    }
+  }
+
+  if (!m_ts_queue.Empty())
+  {
+    // Handle the events right away, without counting the rest of the time slice as elapsed.
+    ForceExceptionCheck(0);
+    return;
+  }
+
+  auto& ppc_state = m_system.GetPPCState();
+  PowerPC::UpdatePerformanceMonitor(ppc_state.downcount, 0, 0, ppc_state);
+  m_idled_cycles += DowncountToCycles(ppc_state.downcount);
+  ppc_state.downcount = 0;
+}
+
 std::string CoreTimingManager::GetScheduledEventsSummary() const
 {
   std::string text = "Scheduled events\n";
@@ -649,6 +705,11 @@ void GlobalAdvance()
 void GlobalIdle()
 {
   Core::System::GetInstance().GetCoreTiming().Idle();
+}
+
+void GlobalYieldIdle()
+{
+  Core::System::GetInstance().GetCoreTiming().YieldIdle();
 }
 
 }  // namespace CoreTiming

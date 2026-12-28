@@ -87,6 +87,7 @@ enum class FromThread
 // helpers until the JIT is updated to use the instance
 void GlobalAdvance();
 void GlobalIdle();
+void GlobalYieldIdle();
 
 class CoreTimingManager
 {
@@ -135,6 +136,10 @@ public:
 
   // Pretend that the main CPU has executed enough cycles to reach the next event.
   void Idle();
+
+  // Called when the game waits for an interrupt by yielding to its other threads in a loop. Skips
+  // to the next event, but does not run ahead of the GPU thread by more than about a frame.
+  void YieldIdle();
 
   // Clear all pending events. This should ONLY be done on exit or state load.
   void ClearPendingEvents();
@@ -208,6 +213,9 @@ private:
   CPUThreadConfigCallback::ConfigChangedCallbackID m_registered_config_callback_id;
   float m_config_oc_factor = 1.0f;
   float m_config_oc_inv_factor = 1.0f;
+  bool m_config_skip_yield_loops = false;
+  u64 m_last_yield_idle = 0;
+  u64 m_yield_wait_start = 0;
   bool m_config_sync_on_skip_idle = false;
   bool m_config_rush_frame_presentation = false;
 
