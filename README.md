@@ -31,7 +31,7 @@ Compared with reports for other emulators on the same GPU:
 
 | Game | Duo Lite | Others |
 |---|--:|---|
-| Paper Mario: The Thousand-Year Door | 60 | Dolphin 2512: 40 (PAL), MMJR: 25 |
+| Paper Mario: The Thousand-Year Door | 60 indoors | Dolphin 2512: 40 (PAL), MMJR: 25 |
 | F-Zero GX | 21-57 | Dolphin 2509: about half speed (PAL) |
 | The Wind Waker | 28.5-30 | MMJR2: 28-30 (PAL) |
 | Mario Kart: Double Dash | 52-58 | MMJR2: 55-60 (PAL) |
