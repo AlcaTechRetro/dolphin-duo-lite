@@ -480,7 +480,7 @@ private:
   void FlushEFBCopy(TCacheEntry* entry);
 
   // Returns a staging texture of the maximum EFB copy size.
-  std::unique_ptr<AbstractStagingTexture> GetEFBCopyStagingTexture();
+  std::unique_ptr<AbstractStagingTexture> GetEFBCopyStagingTexture(u32 width, u32 height);
 
   // Returns an EFB copy staging texture to the pool, so it can be re-used.
   void ReleaseEFBCopyStagingTexture(std::unique_ptr<AbstractStagingTexture> tex);
@@ -512,6 +512,24 @@ private:
   // m_bound_textures are actually active in the current draw
   // It's valid for textures to be in here after they've been invalidated
   std::array<RcTcacheEntry, 8> m_bound_textures{};
+
+  // Remembers texture memory hashes, so that a texture which is used by many draws is not hashed for
+  // each one. Games have to invalidate TMEM after modifying a texture, so hashes are kept until the
+  // next invalidation, EFB copy or end of frame.
+  struct TextureHashMemo
+  {
+    const u8* data = nullptr;
+    u32 size = 0;
+    u32 samples = 0;
+    u64 generation = 0;
+    u64 hash = 0;
+  };
+  u64 GetTextureMemoryHash(const u8* data, u32 size, u32 samples);
+  void ForgetTextureMemoryHashes() { m_texture_hash_generation++; }
+
+  std::array<TextureHashMemo, 256> m_texture_hash_memo{};
+  u64 m_texture_hash_generation = 1;
+  u64 m_texture_hash_tmem_count = 0;
 
   // Overlapping entries collected during partial texture updates.
   // Kept as a member so the buffer capacity is preserved across calls.

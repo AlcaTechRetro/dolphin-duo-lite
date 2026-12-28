@@ -147,6 +147,8 @@ void VideoConfig::Refresh()
   iShaderCompilerThreads = Config::Get(Config::GFX_SHADER_COMPILER_THREADS);
   iShaderPrecompilerThreads = Config::Get(Config::GFX_SHADER_PRECOMPILER_THREADS);
   bCPUCull = Config::Get(Config::GFX_CPU_CULL);
+  iCPUCullMinPixels = Config::Get(Config::GFX_CPU_CULL_MIN_PIXELS);
+  bTextureHashMemo = Config::Get(Config::GFX_TEXTURE_HASH_MEMO);
 
   texture_filtering_mode = Config::Get(Config::GFX_ENHANCE_FORCE_TEXTURE_FILTERING);
   iMaxAnisotropy = Config::Get(Config::GFX_ENHANCE_MAX_ANISOTROPY);
@@ -198,6 +200,7 @@ void VideoConfig::Refresh()
 #endif
 
   bPerfQueriesEnable = Config::Get(Config::GFX_PERF_QUERIES_ENABLE);
+  bDeferPerfQueries = Config::Get(Config::GFX_PERF_QUERIES_DEFER);
 
   bGraphicMods = Config::Get(Config::GFX_MODS_ENABLE);
 

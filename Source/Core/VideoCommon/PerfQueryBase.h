@@ -64,6 +64,18 @@ public:
   // NOTE: Called from CPU thread
   virtual bool IsFlushed() const { return true; }
 
+  // True if GetQueryResult() returns the results of an earlier frame. No need to flush then.
+  // NOTE: Called from CPU thread
+  virtual bool IsDeferred() const { return false; }
+
+  // Notifies the GPU thread that the game is reading the results. Does not wait for it.
+  // NOTE: Called from CPU thread
+  virtual void EndDeferredMeasurement() {}
+
+  // The game has finished drawing a frame and copies it to the XFB.
+  // NOTE: Called from GPU thread, in order with the draws
+  virtual void OnXFBCopy() {}
+
 protected:
   std::atomic<u32> m_query_count;
   std::array<std::atomic<u32>, PQG_NUM_MEMBERS> m_results;

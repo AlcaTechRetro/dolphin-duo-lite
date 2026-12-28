@@ -4,6 +4,7 @@
 #include "VideoCommon/TextureCacheBase.h"
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -132,6 +133,7 @@ bool TextureCacheBase::Initialize()
 
 void TextureCacheBase::Invalidate()
 {
+  ForgetTextureMemoryHashes();
   FlushEFBCopies();
   TMEM::InvalidateAll();
 
@@ -550,6 +552,8 @@ std::optional<TextureCacheBase::TexPoolEntry> TextureCacheBase::DeserializeTextu
 
 void TextureCacheBase::DoState(PointerWrap& p)
 {
+  ForgetTextureMemoryHashes();
+
   // Flush all pending XFB copies before either loading or saving.
   FlushEFBCopies();
 
@@ -763,8 +767,44 @@ void TextureCacheBase::DoLoadState(PointerWrap& p)
   }
 }
 
+u64 TextureCacheBase::GetTextureMemoryHash(const u8* data, u32 size, u32 samples)
+{
+  if (!g_ActiveConfig.bTextureHashMemo)
+    return Common::GetHash64(data, size, samples);
+
+  const u64 tmem_count = TMEM::GetInvalidationCount();
+  if (tmem_count != m_texture_hash_tmem_count)
+  {
+    m_texture_hash_tmem_count = tmem_count;
+    ForgetTextureMemoryHashes();
+  }
+
+  const uintptr_t address = reinterpret_cast<uintptr_t>(data) >> 5;
+  auto& memo = m_texture_hash_memo[(address ^ (address >> 8) ^ (size >> 5)) %
+                                   m_texture_hash_memo.size()];
+  const bool known = memo.generation == m_texture_hash_generation && memo.data == data &&
+                     memo.size == size && memo.samples == samples;
+#ifdef DUO_VERIFY
+  static u32 s_known, s_total, s_stale;
+  s_known += known;
+  if (known && memo.hash != Common::GetHash64(data, size, samples))
+    s_stale++;
+  if (++s_total == 200000)
+  {
+    ERROR_LOG_FMT(VIDEO, "DUO_STATS: texture hashes {} reused {} stale {}", s_total, s_known,
+                  s_stale);
+    s_known = s_total = s_stale = 0;
+  }
+#endif
+  if (!known)
+    memo = {data, size, samples, m_texture_hash_generation, Common::GetHash64(data, size, samples)};
+  return memo.hash;
+}
+
 void TextureCacheBase::OnFrameEnd()
 {
+  ForgetTextureMemoryHashes();
+
   // Flush any outstanding EFB copies to RAM, in case the game is running at an uncapped frame
   // rate and not waiting for vblank. Otherwise, we'd end up with a huge list of pending
   // copies.
@@ -1381,9 +1421,21 @@ RcTcacheEntry TextureCacheBase::LoadImpl(u32 stage, bool force_reload)
 
     // Otherwise, hash the backing memory and check it's unchanged.
     // FIXME: this doesn't correctly handle textures from tmem.
-    if (!entry->invalidated && entry->base_hash == entry->CalculateHash())
+    if (!entry->invalidated)
     {
-      return entry;
+      u64 hash;
+      if (entry->memory_stride == entry->BytesPerRow())
+      {
+        auto& memory = Core::System::GetInstance().GetMemory();
+        hash = GetTextureMemoryHash(memory.GetPointerForRange(entry->addr, entry->size_in_bytes),
+                                    entry->size_in_bytes, entry->HashSampleSize());
+      }
+      else
+      {
+        hash = entry->CalculateHash();
+      }
+      if (entry->base_hash == hash)
+        return entry;
     }
   }
 
@@ -1451,8 +1503,8 @@ RcTcacheEntry TextureCacheBase::GetTexture(const int textureCacheSafetyColorSamp
 
   // TODO: This doesn't hash GB tiles for preloaded RGBA8 textures (instead, it's hashing more data
   // from the low tmem bank than it should)
-  base_hash = Common::GetHash64(texture_info.GetData(), texture_info.GetTextureSize(),
-                                textureCacheSafetyColorSampleSize);
+  base_hash = GetTextureMemoryHash(texture_info.GetData(), texture_info.GetTextureSize(),
+                                   textureCacheSafetyColorSampleSize);
   u32 palette_size = 0;
   if (texture_info.GetPaletteSize())
   {
@@ -2251,6 +2303,9 @@ bool TextureCacheBase::CopyFilterCanOverflow(const std::array<u32, 3>& coefficie
 
 void TextureCacheBase::CopyRenderTargetToTexture(FramebufferCopyResolvedData& resolved_data)
 {
+  // Writes to guest memory.
+  ForgetTextureMemoryHashes();
+
   // Emulation methods:
   //
   // - EFB to RAM:
@@ -2416,6 +2471,9 @@ void TextureCacheBase::WriteEFBCopyToRAM(u8* dst_ptr, u32 width, u32 height, u32
 
 void TextureCacheBase::FlushEFBCopy(TCacheEntry* entry)
 {
+  // Writes to guest memory.
+  ForgetTextureMemoryHashes();
+
   const u32 covered_range = entry->pending_efb_copy_height * entry->memory_stride;
 
   // Copy from texture -> guest memory.
@@ -2453,18 +2511,29 @@ void TextureCacheBase::FlushEFBCopy(TCacheEntry* entry)
   }
 }
 
-std::unique_ptr<AbstractStagingTexture> TextureCacheBase::GetEFBCopyStagingTexture()
+std::unique_ptr<AbstractStagingTexture>
+TextureCacheBase::GetEFBCopyStagingTexture(u32 width, u32 height)
 {
-  // Pull off the back first to re-use the most frequently used textures.
-  if (!m_efb_copy_staging_texture_pool.empty())
+  // Use staging textures that are not much larger than the copy. Some drivers can only invalidate
+  // the CPU caches for the whole buffer, which is very slow if it has the size of the EFB.
+  TextureConfig config = m_efb_encoding_texture->GetConfig();
+  config.width = std::min(config.width, std::bit_ceil(std::max(width, 64u)));
+  config.height = std::min(config.height, std::bit_ceil(std::max(height, 16u)));
+
+  // Search from the back to re-use the most recently used textures.
+  auto& pool = m_efb_copy_staging_texture_pool;
+  for (auto it = pool.rbegin(); it != pool.rend(); ++it)
   {
-    auto ptr = std::move(m_efb_copy_staging_texture_pool.back());
-    m_efb_copy_staging_texture_pool.pop_back();
-    return ptr;
+    if ((*it)->GetConfig() == config)
+    {
+      auto ptr = std::move(*it);
+      pool.erase(std::next(it).base());
+      return ptr;
+    }
   }
 
-  std::unique_ptr<AbstractStagingTexture> tex = g_gfx->CreateStagingTexture(
-      StagingTextureType::Readback, m_efb_encoding_texture->GetConfig());
+  std::unique_ptr<AbstractStagingTexture> tex =
+      g_gfx->CreateStagingTexture(StagingTextureType::Readback, config);
   if (!tex)
     WARN_LOG_FMT(VIDEO, "Failed to create EFB copy staging texture");
 
@@ -3365,7 +3434,8 @@ void TextureCacheBase::CopyRenderTargetToRam(RcTcacheEntry& entry,
                                              const FramebufferCopyResolvedData& resolved_data,
                                              bool defer_write)
 {
-  std::unique_ptr<AbstractStagingTexture> staging_texture = GetEFBCopyStagingTexture();
+  std::unique_ptr<AbstractStagingTexture> staging_texture = GetEFBCopyStagingTexture(
+      resolved_data.bytes_per_row / sizeof(u32), resolved_data.num_blocks_y);
   if (staging_texture)
   {
     const std::array<u32, 3> coefficients =

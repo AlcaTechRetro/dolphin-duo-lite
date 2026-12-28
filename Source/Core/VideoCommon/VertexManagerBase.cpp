@@ -580,7 +580,7 @@ void VertexManagerBase::Flush()
             i, custom_tex_scale, cache_entry->is_custom_tex, cache_entry->has_arbitrary_mips);
 
         sampled_textures.push_back(
-            SubmittedSampledTexture{.entry = cache_entry, .sampler = samplers[i], .index = i});
+            SubmittedSampledTexture{.entry = cache_entry.get(), .sampler = samplers[i], .index = i});
       }
     }
     else
@@ -601,7 +601,7 @@ void VertexManagerBase::Flush()
               i, custom_tex_scale, cache_entry->is_custom_tex, cache_entry->has_arbitrary_mips);
 
           sampled_textures.push_back(
-              SubmittedSampledTexture{.entry = cache_entry, .sampler = samplers[i], .index = i});
+              SubmittedSampledTexture{.entry = cache_entry.get(), .sampler = samplers[i], .index = i});
         }
       }
     }
@@ -671,6 +671,7 @@ void VertexManagerBase::DoState(PointerWrap& p)
   {
     // Flush old vertex data before loading state.
     Flush();
+    m_shader_uid_state_changed = true;
   }
 
   p.Do(m_zslope);
@@ -793,29 +794,50 @@ void VertexManagerBase::UpdatePipelineConfig()
     m_pipeline_config_changed = true;
   }
 
-  VertexShaderUid vs_uid = GetVertexShaderUid();
-  if (vs_uid != m_current_pipeline_config.vs_uid)
+  const u32 components = VertexLoaderManager::g_current_components;
+  const bool bounding_box = g_ActiveConfig.bBBoxEnable && g_bounding_box->IsEnabled();
+  if (m_shader_uid_state_changed || components != m_shader_uid_components ||
+      bounding_box != m_shader_uid_bounding_box ||
+      m_current_primitive_type != m_shader_uid_primitive_type)
   {
-    m_current_pipeline_config.vs_uid = vs_uid;
-    m_current_uber_pipeline_config.vs_uid = UberShader::GetVertexShaderUid();
-    m_pipeline_config_changed = true;
-  }
+    m_shader_uid_state_changed = false;
+    m_shader_uid_components = components;
+    m_shader_uid_bounding_box = bounding_box;
+    m_shader_uid_primitive_type = m_current_primitive_type;
 
-  PixelShaderUid ps_uid = GetPixelShaderUid();
-  if (ps_uid != m_current_pipeline_config.ps_uid)
-  {
-    m_current_pipeline_config.ps_uid = ps_uid;
-    m_current_uber_pipeline_config.ps_uid = UberShader::GetPixelShaderUid();
-    m_pipeline_config_changed = true;
-  }
+    VertexShaderUid vs_uid = GetVertexShaderUid();
+    if (vs_uid != m_current_pipeline_config.vs_uid)
+    {
+      m_current_pipeline_config.vs_uid = vs_uid;
+      m_current_uber_pipeline_config.vs_uid = UberShader::GetVertexShaderUid();
+      m_pipeline_config_changed = true;
+    }
 
-  GeometryShaderUid gs_uid = GetGeometryShaderUid(GetCurrentPrimitiveType());
-  if (gs_uid != m_current_pipeline_config.gs_uid)
-  {
-    m_current_pipeline_config.gs_uid = gs_uid;
-    m_current_uber_pipeline_config.gs_uid = gs_uid;
-    m_pipeline_config_changed = true;
+    PixelShaderUid ps_uid = GetPixelShaderUid();
+    if (ps_uid != m_current_pipeline_config.ps_uid)
+    {
+      m_current_pipeline_config.ps_uid = ps_uid;
+      m_current_uber_pipeline_config.ps_uid = UberShader::GetPixelShaderUid();
+      m_pipeline_config_changed = true;
+    }
+
+    GeometryShaderUid gs_uid = GetGeometryShaderUid(GetCurrentPrimitiveType());
+    if (gs_uid != m_current_pipeline_config.gs_uid)
+    {
+      m_current_pipeline_config.gs_uid = gs_uid;
+      m_current_uber_pipeline_config.gs_uid = gs_uid;
+      m_pipeline_config_changed = true;
+    }
   }
+#ifdef DUO_VERIFY
+  else if (GetVertexShaderUid() != m_current_pipeline_config.vs_uid ||
+           GetPixelShaderUid() != m_current_pipeline_config.ps_uid ||
+           GetGeometryShaderUid(GetCurrentPrimitiveType()) != m_current_pipeline_config.gs_uid)
+  {
+    ERROR_LOG_FMT(VIDEO, "DUO_VERIFY: stale shader UID");
+    m_shader_uid_state_changed = true;
+  }
+#endif
 
   if (m_rasterization_state_changed)
   {
@@ -916,6 +938,8 @@ void VertexManagerBase::UpdatePipelineObject()
 
 void VertexManagerBase::OnConfigChange()
 {
+  m_shader_uid_state_changed = true;
+
   // Reload index generator function tables in case VS expand config changed
   m_index_generator.Init();
 }

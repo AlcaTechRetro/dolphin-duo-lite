@@ -3,6 +3,10 @@
 
 #include "VideoCommon/CPUCull.h"
 
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
 #include "Common/Assert.h"
 #include "Common/CPUDetect.h"
 #include "Common/MathUtil.h"
@@ -12,6 +16,7 @@
 #include "VideoCommon/CPMemory.h"
 #include "VideoCommon/VertexManagerBase.h"
 #include "VideoCommon/VertexShaderManager.h"
+#include "VideoCommon/VideoConfig.h"
 #include "VideoCommon/XFMemory.h"
 
 // We really want things like c.w * a.x - a.w * c.x to stay symmetric, so they cancel to zero on
@@ -135,6 +140,41 @@ void CPUCull::Init()
   m_cull_table[Prim::GX_DRAW_TRIANGLE_FAN] = GetCullFunction1<Prim::GX_DRAW_TRIANGLE_FAN>();
 }
 
+// Whether the bounding box of the vertices is smaller than min_pixels in both directions. The limit
+// grows from the center (1x) to the edges of the screen (3x), where detail is less noticeable.
+static bool IsTooSmall(const CPUCull::TransformedVertex* vertices, u32 count, int min_pixels)
+{
+  if (count == 0)
+    return false;
+
+  const float half_width = std::abs(xfmem.viewport.wd);
+  const float half_height = std::abs(xfmem.viewport.ht);
+  const float max_size = 3.0f * min_pixels;
+  float min_x = std::numeric_limits<float>::max(), max_x = std::numeric_limits<float>::lowest();
+  float min_y = min_x, max_y = max_x;
+  for (u32 i = 0; i < count; i++)
+  {
+    const auto& v = vertices[i];
+    // Behind or very close to the camera. (Also rejects NaN.)
+    if (!(v.w > 0.0001f))
+      return false;
+    const float x = v.x / v.w;
+    const float y = v.y / v.w;
+    min_x = std::min(min_x, x);
+    max_x = std::max(max_x, x);
+    min_y = std::min(min_y, y);
+    max_y = std::max(max_y, y);
+    // Most geometry is large, so leave as early as possible.
+    if (!((max_x - min_x) * half_width < max_size && (max_y - min_y) * half_height < max_size))
+      return false;
+  }
+
+  const float offset = std::min(
+      1.0f, std::max(std::abs(min_x + max_x), std::abs(min_y + max_y)) * 0.5f);
+  const float limit = min_pixels * (1.0f + 2.0f * offset * offset);
+  return (max_x - min_x) * half_width < limit && (max_y - min_y) * half_height < limit;
+}
+
 bool CPUCull::AreAllVerticesCulled(VertexLoaderBase* loader, OpcodeDecoder::Primitive primitive,
                                    const u8* src, u32 count)
 {
@@ -164,7 +204,12 @@ bool CPUCull::AreAllVerticesCulled(VertexLoaderBase* loader, OpcodeDecoder::Prim
   const TransformFunction transform = m_transform_table[posHas3Elems][perVertexPosMtx];
   transform(m_transform_buffer.get(), src, stride, count);
   const CullFunction cull = m_cull_table[primitive][cull_mode];
-  return cull(m_transform_buffer.get(), count);
+  if (cull(m_transform_buffer.get(), count))
+    return true;
+
+  return g_ActiveConfig.iCPUCullMinPixels > 0 &&
+         xfmem.projection.type == ProjectionType::Perspective &&
+         IsTooSmall(m_transform_buffer.get(), count, g_ActiveConfig.iCPUCullMinPixels);
 }
 
 template <typename T>

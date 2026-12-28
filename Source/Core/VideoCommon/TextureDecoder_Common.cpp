@@ -7,7 +7,12 @@
 #include <numeric>
 #include <span>
 
+#ifdef _M_ARM_64
+#include <arm_neon.h>
+#endif
+
 #include "Common/CommonTypes.h"
+#include "Common/Inline.h"
 #include "Common/MsgHandler.h"
 #include "Common/SpanUtils.h"
 #include "Common/Swap.h"
@@ -701,6 +706,51 @@ void TexDecoder_DecodeRGBA8FromTmem(u8* dst, const u8* src_ar, const u8* src_gb,
   }
 }
 
+#ifdef _M_ARM_64
+// Converts 16 pixels of YUYV (32 bytes) to RGBA8. Same BT.601 factors as the scalar loop below, in
+// 13-bit fixed point.
+static DOLPHIN_FORCE_INLINE void DecodeXFB16_NEON(u8* dst, const u8* src)
+{
+  const uint8x8x4_t yuyv = vld4_u8(src);
+  const uint8x8_t luma_bias = vdup_n_u8(16);
+  const uint8x8_t chroma_bias = vdup_n_u8(128);
+  const int16x8_t y1 = vreinterpretq_s16_u16(vsubl_u8(yuyv.val[0], luma_bias));
+  const int16x8_t u = vreinterpretq_s16_u16(vsubl_u8(yuyv.val[1], chroma_bias));
+  const int16x8_t y2 = vreinterpretq_s16_u16(vsubl_u8(yuyv.val[2], luma_bias));
+  const int16x8_t v = vreinterpretq_s16_u16(vsubl_u8(yuyv.val[3], chroma_bias));
+
+  // Y 1.164, V->R 1.596, U->G 0.392, V->G 0.813, U->B 2.017, all times 8192.
+  const int32x4_t r_lo = vmull_n_s16(vget_low_s16(v), 13074);
+  const int32x4_t r_hi = vmull_n_s16(vget_high_s16(v), 13074);
+  const int32x4_t g_lo =
+      vmlal_n_s16(vmull_n_s16(vget_low_s16(u), -3211), vget_low_s16(v), -6660);
+  const int32x4_t g_hi =
+      vmlal_n_s16(vmull_n_s16(vget_high_s16(u), -3211), vget_high_s16(v), -6660);
+  const int32x4_t b_lo = vmull_n_s16(vget_low_s16(u), 16523);
+  const int32x4_t b_hi = vmull_n_s16(vget_high_s16(u), 16523);
+
+  const auto combine = [](int32x4_t y_lo, int32x4_t y_hi, int32x4_t c_lo, int32x4_t c_hi) {
+    return vqmovn_u16(vcombine_u16(vqshrun_n_s32(vaddq_s32(y_lo, c_lo), 13),
+                                   vqshrun_n_s32(vaddq_s32(y_hi, c_hi), 13)));
+  };
+  const int32x4_t y1_lo = vmull_n_s16(vget_low_s16(y1), 9535);
+  const int32x4_t y1_hi = vmull_n_s16(vget_high_s16(y1), 9535);
+  const int32x4_t y2_lo = vmull_n_s16(vget_low_s16(y2), 9535);
+  const int32x4_t y2_hi = vmull_n_s16(vget_high_s16(y2), 9535);
+
+  const uint8x8x2_t r = vzip_u8(combine(y1_lo, y1_hi, r_lo, r_hi), combine(y2_lo, y2_hi, r_lo, r_hi));
+  const uint8x8x2_t g = vzip_u8(combine(y1_lo, y1_hi, g_lo, g_hi), combine(y2_lo, y2_hi, g_lo, g_hi));
+  const uint8x8x2_t b = vzip_u8(combine(y1_lo, y1_hi, b_lo, b_hi), combine(y2_lo, y2_hi, b_lo, b_hi));
+
+  uint8x16x4_t rgba;
+  rgba.val[0] = vcombine_u8(r.val[0], r.val[1]);
+  rgba.val[1] = vcombine_u8(g.val[0], g.val[1]);
+  rgba.val[2] = vcombine_u8(b.val[0], b.val[1]);
+  rgba.val[3] = vdupq_n_u8(0xff);
+  vst4q_u8(dst, rgba);
+}
+#endif
+
 void TexDecoder_DecodeXFB(u8* dst, const u8* src, u32 width, u32 height, u32 stride)
 {
   const u8* src_ptr = src;
@@ -709,7 +759,12 @@ void TexDecoder_DecodeXFB(u8* dst, const u8* src, u32 width, u32 height, u32 str
   for (u32 y = 0; y < height; y++)
   {
     const u8* row_ptr = src_ptr;
-    for (u32 x = 0; x < width; x += 2)
+    u32 x = 0;
+#ifdef _M_ARM_64
+    for (; x + 16 <= width; x += 16, row_ptr += 32, dst_ptr += 64)
+      DecodeXFB16_NEON(dst_ptr, row_ptr);
+#endif
+    for (; x < width; x += 2)
     {
       // We do this one color sample (aka 2 RGB pixels) at a time
       int Y1 = int(*(row_ptr++)) - 16;

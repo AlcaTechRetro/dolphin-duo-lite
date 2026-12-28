@@ -105,6 +105,14 @@ void ShaderCache::Reload()
 void ShaderCache::RetrieveAsyncShaders()
 {
   m_async_shader_compiler->RetrieveWorkItems();
+
+  // Hand new UIDs to the OS once per frame, so they are not lost if the app gets killed.
+  if (m_gx_pipeline_uid_cache_unflushed)
+  {
+    m_gx_pipeline_uid_cache_unflushed = false;
+    if (m_gx_pipeline_uid_cache_file.IsOpen())
+      m_gx_pipeline_uid_cache_file.Flush();
+  }
 }
 
 void ShaderCache::Shutdown()
@@ -808,29 +816,30 @@ void ShaderCache::LoadPipelineUIDCache()
         m_gx_pipeline_uid_cache_file.ReadBytes(&existing_version, sizeof(existing_version)) &&
         existing_magic == CACHE_FILE_MAGIC && existing_version == GX_PIPELINE_UID_VERSION)
     {
-      // Ensure the expected size matches the actual size of the file. If it doesn't, it means
-      // the cache file may be corrupted, and we should not proceed with loading potentially
-      // garbage or invalid UIDs.
+      // If the file does not end on a whole UID, the app was killed while writing it. The UIDs
+      // before that point are fine, so keep them. The next UID overwrites the incomplete one.
       const u64 file_size = m_gx_pipeline_uid_cache_file.GetSize();
       const size_t uid_count =
           static_cast<size_t>(file_size - CACHE_HEADER_SIZE) / sizeof(SerializedGXPipelineUid);
       const size_t expected_size = uid_count * sizeof(SerializedGXPipelineUid) + CACHE_HEADER_SIZE;
-      uid_file_valid = file_size == expected_size;
-      if (uid_file_valid)
+      uid_file_valid = true;
+      if (file_size != expected_size)
       {
-        for (size_t i = 0; i < uid_count; i++)
+        WARN_LOG_FMT(VIDEO, "Pipeline UID cache {} is cut off, keeping its first {} UIDs", filename,
+                     uid_count);
+      }
+      for (size_t i = 0; i < uid_count; i++)
+      {
+        SerializedGXPipelineUid serialized_uid;
+        if (m_gx_pipeline_uid_cache_file.ReadBytes(&serialized_uid, sizeof(serialized_uid)))
         {
-          SerializedGXPipelineUid serialized_uid;
-          if (m_gx_pipeline_uid_cache_file.ReadBytes(&serialized_uid, sizeof(serialized_uid)))
-          {
-            // This just adds the pipeline to the map, it is compiled later.
-            AddSerializedGXPipelineUID(serialized_uid);
-          }
-          else
-          {
-            uid_file_valid = false;
-            break;
-          }
+          // This just adds the pipeline to the map, it is compiled later.
+          AddSerializedGXPipelineUID(serialized_uid);
+        }
+        else
+        {
+          uid_file_valid = false;
+          break;
         }
       }
 
@@ -897,6 +906,7 @@ void ShaderCache::AppendGXPipelineUID(const GXPipelineUid& config)
     WARN_LOG_FMT(VIDEO, "Writing pipeline UID to cache failed, closing file.");
     m_gx_pipeline_uid_cache_file.Close();
   }
+  m_gx_pipeline_uid_cache_unflushed = true;
 }
 
 void ShaderCache::QueueVertexShaderCompile(const VertexShaderUid& uid, u32 priority)

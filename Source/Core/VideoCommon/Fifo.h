@@ -19,6 +19,10 @@ namespace Core
 {
 class System;
 }
+namespace CommandProcessor
+{
+struct SCPFifoStruct;
+}
 namespace CoreTiming
 {
 struct EventType;
@@ -69,6 +73,7 @@ public:
   void* PopFifoAuxBuffer(size_t size);
 
   void FlushGpu();
+  bool IsGpuThreadDone() const { return m_gpu_mainloop.IsDone(); }
   void RunGpu();
   void GpuMaySleep();
   void RunGpuLoop();
@@ -78,13 +83,17 @@ public:
 
 private:
   void RefreshConfig();
-  void ReadDataFromFifo(u32 read_ptr);
+  void ReadDataFromFifo(u32 read_ptr, u32 len);
   void ReadDataFromFifoOnCPU(u32 read_ptr);
   int RunGpuOnCpu(int ticks);
   int WaitForGpuThread(int ticks);
   static void SyncGPUCallback(Core::System& system, u64 ticks, s64 cyclesLate);
 
+  u32 GetBatchLength(const CommandProcessor::SCPFifoStruct& fifo, u32 read_ptr) const;
+
   static constexpr u32 FIFO_SIZE = 2 * 1024 * 1024;
+  static constexpr u32 MAX_BATCH_LENGTH = 64 * 1024;
+  static constexpr u32 MAX_SYNC_BATCH_LENGTH = 512;
 
   Common::BlockingLoop m_gpu_mainloop;
 
@@ -125,6 +134,7 @@ private:
 
   std::optional<Config::ConfigChangedCallbackID> m_config_callback_id = std::nullopt;
   bool m_config_sync_gpu = false;
+  bool m_batch_fifo_reads = true;
   int m_config_sync_gpu_max_distance = 0;
   int m_config_sync_gpu_min_distance = 0;
   float m_config_sync_gpu_overclock = 0.0f;

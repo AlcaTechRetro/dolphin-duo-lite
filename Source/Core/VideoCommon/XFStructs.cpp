@@ -151,6 +151,8 @@ static void XFRegWritten(Core::System& system, XFStateManager& xf_state_manager,
     case XFMEM_SETTEXMTXINFO + 5:
     case XFMEM_SETTEXMTXINFO + 6:
     case XFMEM_SETTEXMTXINFO + 7:
+      if (((u32*)&xfmem)[address] == value)
+        break;
       g_vertex_manager->Flush();
       xf_state_manager.SetTexMatrixInfoChanged(address - XFMEM_SETTEXMTXINFO);
       break;
@@ -163,6 +165,8 @@ static void XFRegWritten(Core::System& system, XFStateManager& xf_state_manager,
     case XFMEM_SETPOSTMTXINFO + 5:
     case XFMEM_SETPOSTMTXINFO + 6:
     case XFMEM_SETPOSTMTXINFO + 7:
+      if (((u32*)&xfmem)[address] == value)
+        break;
       g_vertex_manager->Flush();
       xf_state_manager.SetTexMatrixInfoChanged(address - XFMEM_SETPOSTMTXINFO);
       break;
@@ -232,12 +236,18 @@ void LoadXFReg(u16 base_address, u8 transfer_size, const u8* data)
       base_address = XFMEM_REGISTERS_START;
     }
 
-    XFMemWritten(xf_state_manager, xf_mem_transfer_size, xf_mem_base);
-    for (u32 i = 0; i < xf_mem_transfer_size; i++)
+    // Games often resend identical matrices. Only split the current batch if something changed.
+    bool changed = false;
+    for (u32 i = 0; i < xf_mem_transfer_size && !changed; i++)
+      changed = ((u32*)&xfmem)[xf_mem_base + i] != Common::swap32(data + i * 4);
+
+    if (changed)
     {
-      ((u32*)&xfmem)[xf_mem_base + i] = Common::swap32(data);
-      data += 4;
+      XFMemWritten(xf_state_manager, xf_mem_transfer_size, xf_mem_base);
+      for (u32 i = 0; i < xf_mem_transfer_size; i++)
+        ((u32*)&xfmem)[xf_mem_base + i] = Common::swap32(data + i * 4);
     }
+    data += xf_mem_transfer_size * 4;
   }
 
   // write to XF regs
@@ -248,6 +258,13 @@ void LoadXFReg(u16 base_address, u8 transfer_size, const u8* data)
       const u32 value = Common::swap32(data);
 
       XFRegWritten(system, xf_state_manager, address, value);
+      // Colors, matrix indices, the viewport and the projection are not part of the shader UIDs.
+      if (((u32*)&xfmem)[address] != value &&
+          !(address >= XFMEM_SETCHAN0_AMBCOLOR && address <= XFMEM_SETCHAN1_MATCOLOR) &&
+          !(address >= XFMEM_SETMATRIXINDA && address <= XFMEM_SETPROJECTION + 6))
+      {
+        g_vertex_manager->SetShaderUidStateChanged();
+      }
       ((u32*)&xfmem)[address] = value;
 
       data += 4;

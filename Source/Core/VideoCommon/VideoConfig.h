@@ -287,8 +287,14 @@ struct VideoConfig final
   bool bEFBAccessEnable = false;
   bool bEFBAccessDeferInvalidation = false;
   bool bPerfQueriesEnable = false;
+  // Return the results of an earlier frame instead of waiting for the GPU.
+  bool bDeferPerfQueries = false;
   bool bBBoxEnable = false;
   bool bCPUCull = false;
+  // Also skip 3D geometry smaller than this many (native) pixels. Up to 3x larger at the screen
+  // edges. 0 = off. Requires bCPUCull.
+  int iCPUCullMinPixels = 0;
+  bool bTextureHashMemo = true;
 
   bool bEFBEmulateFormatChanges = false;
   bool bSkipEFBCopyToRam = false;

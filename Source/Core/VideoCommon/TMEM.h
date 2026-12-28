@@ -13,6 +13,8 @@
 namespace TMEM
 {
 void InvalidateAll();
+// Incremented whenever the game invalidates or loads TMEM.
+u64 GetInvalidationCount();
 void Invalidate(u32 param);
 void ConfigurationChanged(TexUnitAddress bp_addr, u32 config);
 void Bind(u32 unit, int num_blocks_width, int num_blocks_height, bool is_mipmapped, bool is_32_bit);

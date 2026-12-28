@@ -36,6 +36,7 @@
 #include "VideoCommon/TextureCacheBase.h"
 #include "VideoCommon/TextureDecoder.h"
 #include "VideoCommon/VideoBackendBase.h"
+#include "VideoCommon/VertexManagerBase.h"
 #include "VideoCommon/VideoCommon.h"
 #include "VideoCommon/VideoConfig.h"
 #include "VideoCommon/VideoEvents.h"
@@ -50,6 +51,17 @@ void BPInit()
 {
   memset(reinterpret_cast<u8*>(&bpmem), 0, sizeof(bpmem));
   bpmem.bpMask = 0xFFFFFF;
+}
+
+// Returns false only for registers which are known not to be read by the Get*ShaderUid functions.
+static bool CanAffectShaderUid(u32 address)
+{
+  return !((address >= BPMEM_IND_MTXA && address < BPMEM_IND_MTXA + 9) ||
+           (address >= BPMEM_SCISSORTL && address <= BPMEM_LINEPTWIDTH) ||
+           address == BPMEM_RAS1_SS0 || address == BPMEM_RAS1_SS1 ||
+           (address >= BPMEM_SU_SSIZE && address < BPMEM_SU_SSIZE + 16) ||
+           (address >= BPMEM_TX_SETMODE0 && address < BPMEM_TX_SETTLUT_4 + 4) ||
+           (address >= BPMEM_TEV_COLOR_RA && address < BPMEM_TEV_COLOR_RA + 8));
 }
 
 static void BPWritten(PixelShaderManager& pixel_shader_manager, XFStateManager& xf_state_manager,
@@ -93,6 +105,8 @@ static void BPWritten(PixelShaderManager& pixel_shader_manager, XFStateManager& 
   FlushPipeline();
 
   ((u32*)&bpmem)[bp.address] = bp.newvalue;
+  if (CanAffectShaderUid(bp.address))
+    g_vertex_manager->SetShaderUidStateChanged();
 
   switch (bp.address)
   {
@@ -328,6 +342,8 @@ static void BPWritten(PixelShaderManager& pixel_shader_manager, XFStateManager& 
       }
       else
       {
+        g_perf_query->OnXFBCopy();
+
         // We should be able to get away with deactivating the current bbox tracking
         // here. Not sure if there's a better spot to put this.
         // the number of lines copied is determined by the y scale * source efb height
@@ -1380,6 +1396,7 @@ void BPReload()
   // restore anything that goes straight to the renderer.
   // let's not risk actually replaying any writes.
   // note that PixelShaderManager is already covered since it has its own DoState.
+  g_vertex_manager->SetShaderUidStateChanged();
   SetGenerationMode();
   BPFunctions::SetScissorAndViewport(g_framebuffer_manager.get(), bpmem.scissorTL, bpmem.scissorBR,
                                      bpmem.scissorOffset, xfmem.viewport);

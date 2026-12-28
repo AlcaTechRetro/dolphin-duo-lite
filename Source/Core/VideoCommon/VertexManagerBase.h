@@ -132,8 +132,11 @@ public:
   void SetRasterizationStateChanged() { m_rasterization_state_changed = true; }
   void SetDepthStateChanged() { m_depth_state_changed = true; }
   void SetBlendingStateChanged() { m_blending_state_changed = true; }
+  // Must be called when any BP/XF state or config read by the Get*ShaderUid functions changes.
+  void SetShaderUidStateChanged() { m_shader_uid_state_changed = true; }
   void InvalidatePipelineObject()
   {
+    m_shader_uid_state_changed = true;
     m_current_pipeline_object = nullptr;
     m_pipeline_config_changed = true;
   }
@@ -175,7 +178,8 @@ public:
 
   struct SubmittedSampledTexture
   {
-    RcTcacheEntry entry;
+    // Not owning: kept alive by the texture cache's bound textures until the draw is issued.
+    const TCacheEntry* entry = nullptr;
     SamplerState sampler;
     u32 index = 0;
   };
@@ -241,6 +245,11 @@ protected:
   const AbstractPipeline* m_current_pipeline_object = nullptr;
   PrimitiveType m_current_primitive_type = PrimitiveType::Points;
   bool m_pipeline_config_changed = true;
+  // The shader UIDs are only recomputed when their inputs may have changed.
+  bool m_shader_uid_state_changed = true;
+  bool m_shader_uid_bounding_box = false;
+  u32 m_shader_uid_components = 0;
+  PrimitiveType m_shader_uid_primitive_type = PrimitiveType::Points;
   bool m_rasterization_state_changed = true;
   bool m_depth_state_changed = true;
   bool m_blending_state_changed = true;

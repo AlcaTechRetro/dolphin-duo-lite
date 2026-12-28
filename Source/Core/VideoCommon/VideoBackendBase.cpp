@@ -136,7 +136,11 @@ u32 VideoBackendBase::Video_GetQueryResult(PerfQueryType type)
   auto& system = Core::System::GetInstance();
   system.GetFifo().SyncGPU(Fifo::SyncGPUReason::PerfQuery);
 
-  if (!g_perf_query->IsFlushed())
+  if (g_perf_query->IsDeferred())
+  {
+    g_perf_query->EndDeferredMeasurement();
+  }
+  else if (!g_perf_query->IsFlushed())
   {
     AsyncRequests::GetInstance()->PushBlockingEvent([] { g_perf_query->FlushResults(); });
   }
