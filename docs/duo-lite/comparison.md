@@ -8,26 +8,27 @@ The Duo Lite numbers are our own. Most other numbers are reports by reviewers an
 
 FPS. "Full" is the speed the game was made for. PAL games run at 25 or 50 instead of 30 or 60 unless they have a 60 Hz mode.
 
-| Game | Full | Duo Lite | Other emulators, same GPU (Adreno 610) |
-|---|--:|---|---|
-| Super Mario Sunshine | 30 | 30 | "A big nope" on Snapdragon 662, no FPS given [1] |
-| Paper Mario: The Thousand-Year Door | 60 | 60 indoors | Dolphin 2512: 40, or 30-35 in busy areas with the default driver, PAL [2]. MMJR: 25 [2] |
-| Metroid Prime | 60 | 47-52 | Dolphin on the Duo Lite: "plays well enough", FPS fluctuates [3] |
-| F-Zero GX | 60 | 21-27 at the start, 57 on open track | Dolphin 2509: about half speed, PAL [4] |
-| Super Smash Bros. Melee | 60 | 59-60 | Dolphin on the Duo Lite: pauses during special attacks, slower above 1x [5] |
-| Mario Kart: Double Dash | 60 | 52-58 | MMJR2: 55-60, PAL [6]. MMJR2, our test: 53 with VBI Skip. Dolphin on the Duo Lite: "not super stable" [3] |
-| The Wind Waker | 30 | 28.5-30 | MMJR2: 28-30, PAL, lag in the first forest [7] |
-| Twilight Princess, opening | 30 | 30, wolf scene 25 | MMJR2 and Dolphin 2603a, our test: the same. Dolphin 2606a: 30, then freezes in Link's house [8] |
-| Rogue Leader | 60 | 56 in the Death Star mission | MMJR2, our test: 25-34% speed in a different mission |
-| TimeSplitters: Future Perfect | 60 | 47.5 | No report found |
-| Resident Evil 4 | 30 | 30 | No report found |
-| Super Monkey Ball | 60 | 60 | No report found |
+| Game | Full | Duo Lite | Other emulators, same GPU (Adreno 610) | Result |
+|---|--:|---|---|---|
+| Super Mario Sunshine | 30 | 30 | "A big nope" on Snapdragon 662, no FPS given [1] | Ahead |
+| Paper Mario: The Thousand-Year Door | 60 | 60 indoors | Dolphin 2512: 40, or 30-35 in busy areas with the default driver, PAL [2]. MMJR: 25 [2] | Ahead |
+| Metroid Prime | 60 | 47-52 | Dolphin on the Duo Lite: "plays well enough", FPS fluctuates [3] | No FPS to compare |
+| F-Zero GX | 60 | 21-27 at the start, 57 on open track | Dolphin 2509: about half speed, PAL [4] | Ahead on open track |
+| Super Smash Bros. Melee | 60 | 59-60 | Dolphin on the Duo Lite: pauses during special attacks, slower above 1x [5] | No FPS to compare |
+| Mario Kart: Double Dash | 60 | 52-58 | MMJR2: 55-60, PAL [6]. MMJR2, our test: 53 with VBI Skip. Dolphin on the Duo Lite: "not super stable" [3] | Not ahead |
+| The Wind Waker | 30 | 28.5-30 | MMJR2: 28-30, PAL, lag in the first forest [7] | Equal |
+| Twilight Princess, opening | 30 | 30, wolf scene 25 | MMJR2 and Dolphin 2603a, our test: the same. Dolphin 2606a: 30, then freezes in Link's house [8] | Equal |
+| Rogue Leader | 60 | 56 in the Death Star mission | MMJR2, our test: 25-34% speed in a different mission | Ahead |
+| TimeSplitters: Future Perfect | 60 | 47.5 | No report found | Unknown |
+| Resident Evil 4 | 30 | 30 | No report found | Unknown |
+| Super Monkey Ball | 60 | 60 | No report found | Unknown |
 
 ## What this shows
 
-* Clearly ahead: Paper Mario, F-Zero GX on open track, Rogue Leader and Super Mario Sunshine.
+* Ahead: Paper Mario, F-Zero GX on open track, Rogue Leader and Super Mario Sunshine.
 * About equal: The Wind Waker and the Twilight Princess opening.
 * Not ahead: Mario Kart. MMJR2 does as well or slightly better, helped by skipping EFB access and video interrupts.
+* No FPS to compare: Metroid Prime and Super Smash Bros. Melee. Reviewers describe uneven speed in stock Dolphin on the Duo Lite, without numbers.
 * Unknown: TimeSplitters, Resident Evil 4 and Super Monkey Ball.
 
 ## Other chips in budget handhelds
@@ -42,6 +43,10 @@ FPS. "Full" is the speed the game was made for. PAL games run at 25 or 50 instea
 * The Adreno 610 reports are from the MANGMI Air X (Snapdragon 662), except where the Duo Lite is named. CPU-Monkey lists the Snapdragon 662 and 665 with the same cores, clock speed and GPU [11]. Other sites list slightly different clocks.
 * Duo Lite numbers were measured on 27 and 28 December 2026 with version 1.0 and the development builds just before it, in short scenes at native resolution. 1.0 itself was checked again in Super Mario Sunshine (30) and Metroid Prime (50 on average).
 * A side-by-side test of 1.0 and MMJR2 in identical scenes has not been done.
+
+## Next to try
+
+The MMJR2 report of 55-60 FPS in Mario Kart uses "Skip EFB Access from CPU" and "Ignore Format Changes" [6]. Neither has been tested in Dolphin Duo Lite yet.
 
 ## Sources
 
