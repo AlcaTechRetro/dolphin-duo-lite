@@ -1,6 +1,8 @@
 add_library(videovulkan
   CommandBufferManager.cpp
   CommandBufferManager.h
+  CommandRecorder.cpp
+  CommandRecorder.h
   Constants.h
   ObjectCache.cpp
   ObjectCache.h

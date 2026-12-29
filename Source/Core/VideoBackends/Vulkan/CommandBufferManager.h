@@ -18,7 +18,7 @@ namespace Vulkan
 class CommandBufferManager
 {
 public:
-  explicit CommandBufferManager(bool use_threaded_submission);
+  CommandBufferManager(bool use_threaded_submission, bool use_threaded_recording);
   ~CommandBufferManager();
 
   bool Initialize(size_t swapchain_image_count);
@@ -151,12 +151,14 @@ private:
     VkSwapchainKHR present_swap_chain;
     u32 present_image_index;
     u32 command_buffer_index;
+    u64 recorder_position;
   };
   Common::WorkQueueThreadSP<PendingCommandBufferSubmit> m_submit_thread;
   std::vector<VkSemaphore> m_present_semaphores = {};
   Common::Flag m_last_present_failed;
   VkResult m_last_present_result = VK_SUCCESS;
   bool m_use_threaded_submission = false;
+  bool m_use_threaded_recording = false;
   u32 m_descriptor_set_count = DESCRIPTOR_SETS_PER_POOL;
 };
 

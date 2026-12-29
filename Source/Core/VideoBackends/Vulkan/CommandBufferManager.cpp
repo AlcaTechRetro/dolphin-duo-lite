@@ -9,14 +9,17 @@
 #include "Common/Assert.h"
 #include "Common/MsgHandler.h"
 
+#include "VideoBackends/Vulkan/CommandRecorder.h"
 #include "VideoBackends/Vulkan/VulkanContext.h"
 #include "VideoCommon/Constants.h"
 #include "vulkan/vulkan_core.h"
 
 namespace Vulkan
 {
-CommandBufferManager::CommandBufferManager(bool use_threaded_submission)
-    : m_use_threaded_submission(use_threaded_submission)
+CommandBufferManager::CommandBufferManager(bool use_threaded_submission,
+                                           bool use_threaded_recording)
+    : m_use_threaded_submission(use_threaded_submission),
+      m_use_threaded_recording(use_threaded_recording)
 {
 }
 
@@ -29,6 +32,8 @@ CommandBufferManager::~CommandBufferManager()
     m_submit_thread.Shutdown();
   }
 
+  g_command_recorder.reset();
+
   DestroyCommandBuffers();
 }
 
@@ -39,6 +44,9 @@ bool CommandBufferManager::Initialize(size_t swapchain_image_count)
 
   if (m_use_threaded_submission && !CreateSubmitThread())
     return false;
+
+  if (m_use_threaded_recording)
+    g_command_recorder = std::make_unique<CommandRecorder>();
 
   return true;
 }
@@ -231,6 +239,8 @@ VkDescriptorSet CommandBufferManager::AllocateDescriptorSet(VkDescriptorSetLayou
 bool CommandBufferManager::CreateSubmitThread()
 {
   m_submit_thread.Reset("VK submission thread", [this](PendingCommandBufferSubmit submit) {
+    if (submit.recorder_position != 0)
+      g_command_recorder->WaitForPosition(submit.recorder_position);
     SubmitCommandBuffer(submit.command_buffer_index, submit.present_swap_chain,
                         submit.present_image_index);
     CmdBufferResources& resources = m_command_buffers[submit.command_buffer_index];
@@ -315,14 +325,23 @@ void CommandBufferManager::SubmitCommandBuffer(bool submit_on_worker_thread,
 {
   // End the current command buffer.
   CmdBufferResources& resources = GetCurrentCmdBufferResources();
-  for (VkCommandBuffer command_buffer : resources.command_buffers)
+  u64 recorder_position = 0;
+  if (g_command_recorder)
   {
-    VkResult res = vkEndCommandBuffer(command_buffer);
-    if (res != VK_SUCCESS)
+    g_command_recorder->EndCommandBuffers(resources.command_buffers);
+    recorder_position = g_command_recorder->Flush();
+  }
+  else
+  {
+    for (VkCommandBuffer command_buffer : resources.command_buffers)
     {
-      LOG_VULKAN_ERROR(res, "vkEndCommandBuffer failed: ");
-      PanicAlertFmt("Failed to end command buffer: {} ({})", VkResultToString(res),
-                    static_cast<int>(res));
+      VkResult res = vkEndCommandBuffer(command_buffer);
+      if (res != VK_SUCCESS)
+      {
+        LOG_VULKAN_ERROR(res, "vkEndCommandBuffer failed: ");
+        PanicAlertFmt("Failed to end command buffer: {} ({})", VkResultToString(res),
+                      static_cast<int>(res));
+      }
     }
   }
 
@@ -331,11 +350,14 @@ void CommandBufferManager::SubmitCommandBuffer(bool submit_on_worker_thread,
   {
     resources.waiting_for_submit.store(true, std::memory_order_relaxed);
     // Push to the pending submit queue.
-    m_submit_thread.Push({present_swap_chain, present_image_index, m_current_cmd_buffer});
+    m_submit_thread.Push(
+        {present_swap_chain, present_image_index, m_current_cmd_buffer, recorder_position});
   }
   else
   {
     WaitForWorkerThreadIdle();
+    if (g_command_recorder)
+      g_command_recorder->WaitForPosition(recorder_position);
 
     // Pass through to normal submission path.
     SubmitCommandBuffer(m_current_cmd_buffer, present_swap_chain, present_image_index);
@@ -486,19 +508,26 @@ void CommandBufferManager::BeginCommandBuffer()
   if (res != VK_SUCCESS)
     LOG_VULKAN_ERROR(res, "vkResetFences failed: ");
 
-  // Reset command pools to beginning since we can re-use the memory now
-  res = vkResetCommandPool(g_vulkan_context->GetDevice(), resources.command_pool, 0);
-  if (res != VK_SUCCESS)
-    LOG_VULKAN_ERROR(res, "vkResetCommandPool failed: ");
-
-  // Enable commands to be recorded to the two buffers again.
-  VkCommandBufferBeginInfo begin_info = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
-                                         VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
-  for (VkCommandBuffer command_buffer : resources.command_buffers)
+  if (g_command_recorder)
   {
-    res = vkBeginCommandBuffer(command_buffer, &begin_info);
+    g_command_recorder->BeginCommandBuffers(resources.command_pool, resources.command_buffers);
+  }
+  else
+  {
+    // Reset command pools to beginning since we can re-use the memory now
+    res = vkResetCommandPool(g_vulkan_context->GetDevice(), resources.command_pool, 0);
     if (res != VK_SUCCESS)
-      LOG_VULKAN_ERROR(res, "vkBeginCommandBuffer failed: ");
+      LOG_VULKAN_ERROR(res, "vkResetCommandPool failed: ");
+
+    // Enable commands to be recorded to the two buffers again.
+    VkCommandBufferBeginInfo begin_info = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO, nullptr,
+                                           VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT, nullptr};
+    for (VkCommandBuffer command_buffer : resources.command_buffers)
+    {
+      res = vkBeginCommandBuffer(command_buffer, &begin_info);
+      if (res != VK_SUCCESS)
+        LOG_VULKAN_ERROR(res, "vkBeginCommandBuffer failed: ");
+    }
   }
 
   // Reset upload command buffer state

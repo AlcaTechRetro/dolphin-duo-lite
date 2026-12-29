@@ -210,7 +210,8 @@ bool VideoBackend::Initialize(const WindowSystemInfo& wsi)
   }
 
   // Create command buffers. We do this separately because the other classes depend on it.
-  g_command_buffer_mgr = std::make_unique<CommandBufferManager>(g_Config.bBackendMultithreading);
+  g_command_buffer_mgr = std::make_unique<CommandBufferManager>(
+      g_Config.bBackendMultithreading, g_Config.bBackendThreadedRecording);
   size_t swapchain_image_count =
       surface != VK_NULL_HANDLE ? swap_chain->GetSwapChainImageCount() : 0;
   if (!g_command_buffer_mgr->Initialize(swapchain_image_count))
