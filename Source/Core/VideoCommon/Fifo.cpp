@@ -105,6 +105,7 @@ void FifoManager::Init()
     m_gpu_mainloop.Prepare();
   m_sync_ticks.store(0);
   m_batch_fifo_reads = true;
+  m_batch_interruptions = 0;
 }
 
 void FifoManager::Shutdown()
@@ -390,9 +391,13 @@ void FifoManager::RunGpuLoop()
             if (batching &&
                 fifo.CPRepositionCount.load(std::memory_order_seq_cst) != reposition_count)
             {
-              m_batch_fifo_reads = false;
-              NOTICE_LOG_FMT(COMMANDPROCESSOR,
-                             "FIFO moved during a {}-byte batch. Reverting to upstream behaviour.", len);
+              // The game has set new pointers, so they must not be advanced. This is normal when a game
+              // sets up its FIFO. Only stop batching if a game keeps doing it.
+              constexpr u32 MAX_BATCH_INTERRUPTIONS = 16;
+              if (++m_batch_interruptions >= MAX_BATCH_INTERRUPTIONS)
+                m_batch_fifo_reads = false;
+              NOTICE_LOG_FMT(COMMANDPROCESSOR, "FIFO moved during a {}-byte batch ({} of {}).", len,
+                             m_batch_interruptions, MAX_BATCH_INTERRUPTIONS);
             }
             else
             {
