@@ -36,7 +36,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "org.dolphinemu.duo"
+        // The test app can be installed beside the normal one, with its own settings and saves.
+        applicationId =
+            if (System.getenv("DUO_TEST_APP") == "1") "org.dolphinemu.duo.test" else "org.dolphinemu.duo"
         minSdk = 24
         targetSdk = 37
 
@@ -46,6 +48,7 @@ android {
 
         buildConfigField("String", "GIT_HASH", "\"${getGitHash()}\"")
         buildConfigField("String", "BRANCH", "\"${getBranch()}\"")
+        buildConfigField("String", "DUO_LABEL", "\"${System.getenv("DUO_LABEL") ?: getGitHash().take(8)}\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -69,7 +72,10 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
 
-            resValue("string", "app_name_suffixed", "Dolphin Duo Lite")
+            resValue(
+                "string", "app_name_suffixed",
+                if (System.getenv("DUO_TEST_APP") == "1") "Dolphin Duo Test" else "Dolphin Duo Lite"
+            )
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -118,6 +124,10 @@ android {
                 )
                 if (System.getenv("DUO_LTO") == "1") {
                     arguments("-DENABLE_LTO=ON", "-DCMAKE_CXX_FLAGS=-mtune=cortex-a73")
+                }
+
+                if (System.getenv("DUO_CCACHE") == "1") {
+                    arguments("-DENABLE_CCACHE=ON")
                 }
 
                 // Uncomment the line below if you don't want to build the C++ unit tests
