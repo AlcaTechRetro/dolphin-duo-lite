@@ -312,7 +312,7 @@ protected:
   void EmitUpdatePerformanceMonitor();
   void ResetStack();
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__ANDROID__)
   void EmitBeforeHostCall() override;
   void EmitAfterHostCall() override;
 #endif

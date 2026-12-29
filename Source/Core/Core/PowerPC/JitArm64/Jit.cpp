@@ -479,7 +479,7 @@ void JitArm64::EmitUpdatePerformanceMonitor()
 
 void JitArm64::DoDownCount()
 {
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__ANDROID__)
   SUBSI2R(DOWNCOUNT_REG, DOWNCOUNT_REG, js.downcountAmount, ARM64Reg::W1);
 #else
   LDR(IndexType::Unsigned, ARM64Reg::W0, PPC_REG, PPCSTATE_OFF(downcount));
@@ -488,7 +488,7 @@ void JitArm64::DoDownCount()
 #endif
 }
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__ANDROID__)
 void JitArm64::EmitBeforeHostCall()
 {
   STR(IndexType::Unsigned, DOWNCOUNT_REG, PPC_REG, PPCSTATE_OFF(downcount));
@@ -1334,7 +1334,7 @@ bool JitArm64::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
 
   js.isLastInstruction = false;
   js.firstFPInstructionFound = false;
-  js.assumeNoPairedQuantize = false;
+  js.constantGqrValid = BitSet8();
   js.blockStart = em_address;
   js.fifoBytesSinceCheck = 0;
   js.mustCheckFifo = false;
@@ -1353,26 +1353,42 @@ bool JitArm64::DoJit(u32 em_address, JitBlock* b, u32 nextPC)
   if (IsProfilingEnabled())
     ABI_CallFunction(&JitBlock::ProfileData::BeginProfiling, b->profile_data.get());
 
-  if (code_block.m_gqr_used.Count() == 1 &&
-      !js.pairedQuantizeAddresses.TestBit(js.blockStart / sizeof(UGeckoInstruction)))
+  // Assume that GQR values don't change often at runtime, so that the type of each paired load and
+  // store is known when compiling. Float ones can then be inlined, even if others are quantized.
+  const BitSet8 gqr_static = code_block.m_gqr_used & ~code_block.m_gqr_modified;
+  if (gqr_static && !js.pairedQuantizeAddresses.TestBit(js.blockStart / sizeof(UGeckoInstruction)))
   {
-    int gqr = *code_block.m_gqr_used.begin();
-    if (!code_block.m_gqr_modified[gqr] && !GQR(m_ppc_state, gqr))
+    // Check that the GQRs still have the values we expect, in case our guess turns out wrong.
+    SwitchToFarCode();
+    const u8* fail = GetCodePtr();
+    MOVI2R(DISPATCHER_PC, js.blockStart);
+    STR(IndexType::Unsigned, DISPATCHER_PC, PPC_REG, PPCSTATE_OFF(pc));
+    ABI_CallFunction(&JitInterface::CompileExceptionCheckFromJIT, &m_system.GetJitInterface(),
+                     static_cast<u32>(JitInterface::ExceptionType::PairedQuantize));
+    B(dispatcher_no_check);
+    SwitchToNearCode();
+
+    for (const int gqr : gqr_static)
     {
+      const u32 value = GQR(m_ppc_state, gqr);
+      js.constantGqr[gqr] = value;
+
       LDR(IndexType::Unsigned, ARM64Reg::W0, PPC_REG, PPCSTATE_OFF_SPR(SPR_GQR0 + gqr));
-      FixupBranch no_fail = CBZ(ARM64Reg::W0);
-      FixupBranch fail = B();
-      SwitchToFarCode();
-      SetJumpTarget(fail);
-      MOVI2R(DISPATCHER_PC, js.blockStart);
-      STR(IndexType::Unsigned, DISPATCHER_PC, PPC_REG, PPCSTATE_OFF(pc));
-      ABI_CallFunction(&JitInterface::CompileExceptionCheckFromJIT, &m_system.GetJitInterface(),
-                       static_cast<u32>(JitInterface::ExceptionType::PairedQuantize));
-      B(dispatcher_no_check);
-      SwitchToNearCode();
-      SetJumpTarget(no_fail);
-      js.assumeNoPairedQuantize = true;
+      FixupBranch pass;
+      if (value == 0)
+      {
+        pass = CBZ(ARM64Reg::W0);
+      }
+      else
+      {
+        MOVI2R(ARM64Reg::W1, value);
+        CMP(ARM64Reg::W0, ARM64Reg::W1);
+        pass = B(CC_EQ);
+      }
+      B(fail);
+      SetJumpTarget(pass);
     }
+    js.constantGqrValid = gqr_static;
   }
 
   gpr.Start(js.gpa);

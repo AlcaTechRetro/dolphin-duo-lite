@@ -651,7 +651,7 @@ private:
 protected:
   void Write32(u32 value);
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__ANDROID__)
   virtual void EmitBeforeHostCall() {}
   virtual void EmitAfterHostCall() {}
 #endif
@@ -1283,6 +1283,8 @@ public:
   void FCVTN2(u8 dest_size, ARM64Reg Rd, ARM64Reg Rn);
   void FCVTZS(u8 size, ARM64Reg Rd, ARM64Reg Rn);
   void FCVTZU(u8 size, ARM64Reg Rd, ARM64Reg Rn);
+  void FCVTZS(u8 size, ARM64Reg Rd, ARM64Reg Rn, int scale);
+  void FCVTZU(u8 size, ARM64Reg Rd, ARM64Reg Rn, int scale);
   void FDIV(u8 size, ARM64Reg Rd, ARM64Reg Rn, ARM64Reg Rm);
   void FMUL(u8 size, ARM64Reg Rd, ARM64Reg Rn, ARM64Reg Rm);
   void FNEG(u8 size, ARM64Reg Rd, ARM64Reg Rn);

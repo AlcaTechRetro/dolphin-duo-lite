@@ -810,7 +810,7 @@ void ARM64XEmitter::BL(const void* ptr)
 
 void ARM64XEmitter::QuickCallFunction(ARM64Reg scratchreg, const void* func)
 {
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__ANDROID__)
   EmitBeforeHostCall();
 #endif
 
@@ -826,7 +826,7 @@ void ARM64XEmitter::QuickCallFunction(ARM64Reg scratchreg, const void* func)
     BL(func);
   }
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__ANDROID__)
   EmitAfterHostCall();
 #endif
 }
@@ -3239,6 +3239,14 @@ void ARM64FloatEmitter::SCVTF(u8 size, ARM64Reg Rd, ARM64Reg Rn)
 void ARM64FloatEmitter::UCVTF(u8 size, ARM64Reg Rd, ARM64Reg Rn)
 {
   Emit2RegMisc(IsQuad(Rd), 1, size >> 6, 0x1D, Rd, Rn);
+}
+void ARM64FloatEmitter::FCVTZS(u8 size, ARM64Reg Rd, ARM64Reg Rn, int scale)
+{
+  EmitShiftImm(IsQuad(Rd), 0, size * 2 - scale, 0x1F, Rd, Rn);
+}
+void ARM64FloatEmitter::FCVTZU(u8 size, ARM64Reg Rd, ARM64Reg Rn, int scale)
+{
+  EmitShiftImm(IsQuad(Rd), 1, size * 2 - scale, 0x1F, Rd, Rn);
 }
 void ARM64FloatEmitter::SCVTF(u8 size, ARM64Reg Rd, ARM64Reg Rn, int scale)
 {
