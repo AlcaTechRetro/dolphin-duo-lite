@@ -34,6 +34,7 @@
 #include "Core/GeckoCodeConfig.h"
 #include "Core/PowerPC/MMU.h"
 #include "Core/PowerPC/PowerPC.h"
+#include "Core/PrimeTwinStick.h"
 #include "Core/System.h"
 #include "VideoCommon/OnScreenDisplay.h"
 
@@ -182,6 +183,7 @@ void LoadPatches()
   Common::IniFile localIni = sconfig.LoadLocalGameIni();
 
   LoadPatchSection("OnFrame", &s_on_frame, globalIni, localIni);
+  PrimeTwinStick::Load();
 
 #ifdef USE_RETRO_ACHIEVEMENTS
   AchievementManager::GetInstance().FilterApprovedPatches(s_on_frame, sconfig.GetGameID(),
@@ -349,6 +351,7 @@ bool ApplyFramePatches(Core::System& system)
   // Run the Gecko code handler
   Gecko::RunCodeHandler(guard);
   ActionReplay::RunAllActive(guard);
+  PrimeTwinStick::OnFrame(guard);
 
   return true;
 }
@@ -358,6 +361,7 @@ void Shutdown()
   s_on_frame.clear();
   ActionReplay::ApplyCodes({}, "", 0);
   Gecko::Shutdown();
+  PrimeTwinStick::Shutdown();
 }
 
 void Reload(Core::System& system)
