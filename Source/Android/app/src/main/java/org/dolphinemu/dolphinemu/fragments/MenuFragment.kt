@@ -122,6 +122,7 @@ class MenuFragment : Fragment(), View.OnClickListener {
         binding.menuQuickload.visibility = savestateVisibility
         binding.menuEmulationSaveRoot.visibility = savestateVisibility
         binding.menuEmulationLoadRoot.visibility = savestateVisibility
+        binding.menuSpeedTest.visibility = savestateVisibility
         // While technically the option is still enabled, AchievementManager
         // will block the load and send a message to the screen.
         binding.menuQuickload.paint.isStrikeThruText = hardcoreEnabled
@@ -177,6 +178,7 @@ class MenuFragment : Fragment(), View.OnClickListener {
                 R.id.menu_take_screenshot,
                 EmulationActivity.MENU_ACTION_TAKE_SCREENSHOT
             )
+            buttonsActionsMap.append(R.id.menu_speed_test, EmulationActivity.MENU_ACTION_SPEED_TEST)
             buttonsActionsMap.append(R.id.menu_quicksave, EmulationActivity.MENU_ACTION_QUICK_SAVE)
             buttonsActionsMap.append(R.id.menu_quickload, EmulationActivity.MENU_ACTION_QUICK_LOAD)
             buttonsActionsMap.append(

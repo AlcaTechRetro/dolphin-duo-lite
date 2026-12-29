@@ -82,6 +82,11 @@
                 android:visibility="gone" />
 
             <Button
+                android:id="@+id/menu_speed_test"
+                style="@style/InGameMenuOption"
+                android:text="@string/speed_test" />
+
+            <Button
                 android:id="@+id/menu_settings"
                 style="@style/InGameMenuOption"
                 android:text="@string/grid_menu_settings" />

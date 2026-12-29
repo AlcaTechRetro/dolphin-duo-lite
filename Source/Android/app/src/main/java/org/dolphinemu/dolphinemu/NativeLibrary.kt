@@ -268,6 +268,14 @@ object NativeLibrary {
     @JvmStatic
     external fun GetUnixTimeOfStateSlot(slot: Int): Long
 
+    /** Returns the number of frames and of video interrupts since the app was started. */
+    @JvmStatic
+    external fun GetFrameCounts(): LongArray
+
+    /** Returns the speed the game could run at without the speed limit. 1.0 is full speed. */
+    @JvmStatic
+    external fun GetMaxSpeed(): Double
+
     /**
      * Sets the current working user directory. If not set, it auto-detects a location.
      */

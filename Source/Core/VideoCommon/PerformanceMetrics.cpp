@@ -39,11 +39,13 @@ void PerformanceMetrics::Reset()
 void PerformanceMetrics::CountFrame()
 {
   m_fps_counter.Count();
+  m_frame_count.fetch_add(1, std::memory_order_relaxed);
 }
 
 void PerformanceMetrics::CountVBlank()
 {
   m_vps_counter.Count();
+  m_vblank_count.fetch_add(1, std::memory_order_relaxed);
 }
 
 void PerformanceMetrics::CountThrottleSleep(DT sleep)

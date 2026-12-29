@@ -630,6 +630,10 @@ It can efficiently compress both junk data and encrypted Wii data.
     <string name="pause_emulation">Pause Emulation</string>
     <string name="unpause_emulation">Unpause Emulation</string>
     <string name="emulation_screenshot">Take Screenshot</string>
+    <string name="speed_test">Speed Test</string>
+    <string name="speed_test_no_state">Save a state to slot 1 first. The test always starts from there.</string>
+    <string name="speed_test_running">Speed test: about 20 seconds. Please don\'t press anything.</string>
+    <string name="speed_test_stopped">Speed test stopped.</string>
     <string name="emulation_savestate">Save State</string>
     <string name="emulation_loadstate">Load State</string>
     <string name="emulation_reset">Reset Emulation</string>

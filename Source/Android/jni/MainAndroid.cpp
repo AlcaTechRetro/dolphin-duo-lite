@@ -1,6 +1,7 @@
 // Copyright 2003 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <array>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -62,6 +63,7 @@
 #include "UICommon/UICommon.h"
 
 #include "VideoCommon/OnScreenDisplay.h"
+#include "VideoCommon/PerformanceMetrics.h"
 #include "VideoCommon/Present.h"
 #include "VideoCommon/VideoBackendBase.h"
 
@@ -322,6 +324,23 @@ JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_SaveStateAs(
                                                                                 jstring path)
 {
   State::SaveAs(Core::System::GetInstance(), GetJString(env, path));
+}
+
+JNIEXPORT jlongArray JNICALL
+Java_org_dolphinemu_dolphinemu_NativeLibrary_GetFrameCounts(JNIEnv* env, jclass)
+{
+  const auto& metrics = Core::System::GetInstance().GetPerfMetrics();
+  const std::array<jlong, 2> counts{static_cast<jlong>(metrics.GetFrameCount()),
+                                    static_cast<jlong>(metrics.GetVBlankCount())};
+  const jlongArray result = env->NewLongArray(static_cast<jsize>(counts.size()));
+  env->SetLongArrayRegion(result, 0, static_cast<jsize>(counts.size()), counts.data());
+  return result;
+}
+
+JNIEXPORT jdouble JNICALL
+Java_org_dolphinemu_dolphinemu_NativeLibrary_GetMaxSpeed(JNIEnv*, jclass)
+{
+  return Core::System::GetInstance().GetPerfMetrics().GetMaxSpeed();
 }
 
 JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_LoadState(JNIEnv*, jclass,

@@ -41,6 +41,9 @@ public:
   double GetVPS() const;
   double GetSpeed() const;
   double GetMaxSpeed() const;
+  // Totals since the app was started.
+  u64 GetFrameCount() const { return m_frame_count.load(std::memory_order_relaxed); }
+  u64 GetVBlankCount() const { return m_vblank_count.load(std::memory_order_relaxed); }
   // Call from any thread.
   void SetLatestFramePresentationOffset(DT offset);
   void SetLatestFrameBufferSize(u32 width, u32 height);
@@ -61,6 +64,9 @@ private:
   PerformanceTracker m_vps_counter{"vblank_times.txt"};
 
   double m_graph_max_time = 0.0;
+
+  std::atomic<u64> m_frame_count{};
+  std::atomic<u64> m_vblank_count{};
 
   std::atomic<double> m_speed{};
   std::atomic<double> m_max_speed{};
