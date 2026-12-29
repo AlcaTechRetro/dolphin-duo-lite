@@ -51,6 +51,9 @@ struct SCPFifoStruct
 
   std::atomic<u32> CPRepositionCount = 0;
 
+  // Whether the game has used breakpoints. Such games briefly disable the breakpoint to move it.
+  std::atomic<bool> bBreakpointsUsed = false;
+
   void Init();
   void DoState(PointerWrap& p);
 };

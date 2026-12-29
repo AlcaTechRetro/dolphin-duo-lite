@@ -69,6 +69,7 @@ void SCPFifoStruct::Init()
   bFF_GPReadEnable = 0;
   bFF_BPEnable = 0;
   bFF_BPInt = 0;
+  bBreakpointsUsed = false;
 
   bFF_Breakpoint.store(0, std::memory_order_relaxed);
   bFF_HiWatermark.store(0, std::memory_order_relaxed);
@@ -596,7 +597,10 @@ void CommandProcessorManager::SetCpControlRegister()
   }
   m_fifo.bFF_GPReadEnable.store(m_cp_ctrl_reg.GPReadEnable, std::memory_order_relaxed);
   m_fifo.bFF_BPInt.store(m_cp_ctrl_reg.BPInt, std::memory_order_relaxed);
-  m_fifo.bFF_BPEnable.store(m_cp_ctrl_reg.BPEnable, std::memory_order_relaxed);
+  if (m_cp_ctrl_reg.BPEnable || m_fifo.bFF_BPEnable.load(std::memory_order_relaxed))
+    m_fifo.bBreakpointsUsed.store(true, std::memory_order_relaxed);
+  // Pairs with the acquire in GetBatchLength, which must not miss bBreakpointsUsed or an address.
+  m_fifo.bFF_BPEnable.store(m_cp_ctrl_reg.BPEnable, std::memory_order_release);
   m_fifo.bFF_HiWatermarkInt.store(m_cp_ctrl_reg.FifoOverflowIntEnable, std::memory_order_relaxed);
   m_fifo.bFF_LoWatermarkInt.store(m_cp_ctrl_reg.FifoUnderflowIntEnable, std::memory_order_relaxed);
   m_fifo.bFF_GPLinkEnable.store(m_cp_ctrl_reg.GPLinkEnable, std::memory_order_relaxed);

@@ -296,13 +296,21 @@ u32 FifoManager::GetBatchLength(const CommandProcessor::SCPFifoStruct& fifo, u32
   if (!m_batch_fifo_reads)
     return burst;
 
-  const u32 distance = fifo.CPReadWriteDistance.load(std::memory_order_relaxed);
+  // Acquire: the data in the FIFO must not be read before the distance.
+  const u32 distance = fifo.CPReadWriteDistance.load(std::memory_order_acquire);
   u32 bursts = distance / burst;
   bursts = std::min(bursts, (fifo.CPEnd.load(std::memory_order_relaxed) - read_ptr) / burst + 1);
   // With SyncGPU the emulated GPU time is only accounted for between batches, so keep them short.
   bursts = std::min(bursts, (m_config_sync_gpu ? MAX_SYNC_BATCH_LENGTH : MAX_BATCH_LENGTH) / burst);
 
-  if (fifo.bFF_BPEnable.load(std::memory_order_relaxed))
+  if (!fifo.bFF_BPEnable.load(std::memory_order_acquire))
+  {
+    // The game may be about to set the next breakpoint, which can be less than a batch away. Passing
+    // it makes the game lose track of the frames and overwrite data which is still in use.
+    if (fifo.bBreakpointsUsed.load(std::memory_order_relaxed))
+      return burst;
+  }
+  else
   {
     const u32 to_breakpoint = fifo.CPBreakpoint.load(std::memory_order_relaxed) - read_ptr;
     if (to_breakpoint % burst == 0)
