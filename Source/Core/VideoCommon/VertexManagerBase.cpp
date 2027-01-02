@@ -27,6 +27,7 @@
 #include "VideoCommon/GeometryShaderManager.h"
 #include "VideoCommon/GraphicsModSystem/Runtime/GraphicsModActionData.h"
 #include "VideoCommon/GraphicsModSystem/Runtime/GraphicsModManager.h"
+#include "VideoCommon/HudSplit.h"
 #include "VideoCommon/IndexGenerator.h"
 #include "VideoCommon/NativeVertexFormat.h"
 #include "VideoCommon/OpcodeDecoding.h"
@@ -1007,6 +1008,8 @@ void VertexManagerBase::OnEFBCopyToRAM()
 
 void VertexManagerBase::OnEndFrame()
 {
+  HudSplit::EndFrame();
+
   m_draw_counter = 0;
   m_last_efb_copy_draw_counter = 0;
   m_scheduled_command_buffer_kicks.clear();
@@ -1063,10 +1066,19 @@ void VertexManagerBase::ProcessEmulatedMesh(
     PixelShaderManager& pixel_shader_manager, GeometryShaderManager& geometry_shader_manager,
     const AbstractPipeline* pipeline, std::span<const SubmittedSampledTexture> sampled_textures)
 {
+  const u32 vertex_stride = VertexLoaderManager::GetCurrentVertexFormat()->GetVertexStride();
+  const u32 num_vertices = m_index_generator.GetNumVerts();
+  const auto hud = HudSplit::BeginDraw(
+      VertexLoaderManager::GetCurrentVertexFormat()->GetVertexDeclaration(),
+      m_cur_buffer_pointer - num_vertices * vertex_stride, num_vertices);
+  if (hud == HudSplit::Result::Skip)
+    return;
+  if (hud == HudSplit::Result::Keep)
+    HudSplit::BindGamePicture();
+
   geometry_shader_manager.SetConstants(m_current_primitive_type);
   pixel_shader_manager.SetConstants();
 
-  const u32 vertex_stride = VertexLoaderManager::GetCurrentVertexFormat()->GetVertexStride();
   const u32 index_size = m_index_generator.GetIndexLen();
 
   u32 base_vertex, base_index;

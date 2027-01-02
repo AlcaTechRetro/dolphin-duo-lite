@@ -69,12 +69,14 @@ import org.dolphinemu.dolphinemu.utils.AfterDirectoryInitializationRunner
 import org.dolphinemu.dolphinemu.utils.DirectoryInitialization
 import org.dolphinemu.dolphinemu.utils.FileBrowserHelper
 import org.dolphinemu.dolphinemu.utils.RateLimiter
+import org.dolphinemu.dolphinemu.utils.SecondScreen
 import org.dolphinemu.dolphinemu.utils.SpeedTest
 import org.dolphinemu.dolphinemu.utils.ThemeHelper
 import kotlin.math.roundToInt
 
 class EmulationActivity : AppCompatActivity(), ThemeProvider {
     private var emulationFragment: EmulationFragment? = null
+    private val secondScreen = SecondScreen(this)
 
     private lateinit var settings: Settings
 
@@ -326,9 +328,11 @@ class EmulationActivity : AppCompatActivity(), ThemeProvider {
         DolphinSensorEventListener.setDeviceRotation(windowManager.defaultDisplay.rotation)
 
         Hotkeys.setEnabled(true)
+        secondScreen.start()
     }
 
     override fun onPause() {
+        secondScreen.stop()
         Hotkeys.setEnabled(false)
         super.onPause()
     }

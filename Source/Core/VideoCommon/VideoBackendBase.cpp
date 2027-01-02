@@ -54,6 +54,7 @@
 #include "VideoCommon/FramebufferManager.h"
 #include "VideoCommon/GeometryShaderManager.h"
 #include "VideoCommon/GraphicsModSystem/Runtime/GraphicsModManager.h"
+#include "VideoCommon/HudSplit.h"
 #include "VideoCommon/OnScreenDisplay.h"
 #include "VideoCommon/PixelEngine.h"
 #include "VideoCommon/PixelShaderManager.h"
@@ -378,6 +379,7 @@ void VideoBackendBase::ShutdownShared()
   auto& system = Core::System::GetInstance();
   system.GetCustomResourceManager().Shutdown();
 
+  HudSplit::Shutdown();
   g_frame_dumper.reset();
   g_presenter.reset();
 

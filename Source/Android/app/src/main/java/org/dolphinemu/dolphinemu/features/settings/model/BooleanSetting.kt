@@ -270,6 +270,12 @@ enum class BooleanSetting(
         "UseBlackBackgrounds",
         false
     ),
+    MAIN_SECOND_SCREEN(
+        Settings.FILE_DOLPHIN,
+        Settings.SECTION_INI_ANDROID,
+        "SecondScreen",
+        true
+    ),
     MAIN_JOYSTICK_REL_CENTER(
         Settings.FILE_DOLPHIN,
         Settings.SECTION_INI_ANDROID,

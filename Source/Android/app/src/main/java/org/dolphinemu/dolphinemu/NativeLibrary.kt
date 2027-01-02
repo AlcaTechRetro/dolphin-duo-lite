@@ -363,6 +363,14 @@ object NativeLibrary {
     @JvmStatic
     external fun SurfaceChanged(surf: Surface)
 
+    /** While enabled, supported games show their map and similar parts on the second screen only. */
+    @JvmStatic
+    external fun SetSecondScreenEnabled(enabled: Boolean)
+
+    /** Draws the newest picture for the second screen, if there is one. */
+    @JvmStatic
+    external fun DrawSecondScreen(surface: Surface)
+
     @JvmStatic
     external fun SurfaceDestroyed()
 

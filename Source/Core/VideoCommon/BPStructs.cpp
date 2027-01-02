@@ -26,6 +26,7 @@
 #include "VideoCommon/Fifo.h"
 #include "VideoCommon/FramebufferManager.h"
 #include "VideoCommon/GeometryShaderManager.h"
+#include "VideoCommon/HudSplit.h"
 #include "VideoCommon/OpcodeDecoding.h"
 #include "VideoCommon/PerfQueryBase.h"
 #include "VideoCommon/PixelEngine.h"
@@ -256,6 +257,8 @@ static void BPWritten(PixelShaderManager& pixel_shader_manager, XFStateManager& 
     // The bottom right is within the rectangle
     // The values in bpmem.copyTexSrcXY and bpmem.copyTexSrcWH are updated in case 0x49 and 0x4a in
     // this function
+
+    HudSplit::BindGamePicture();
 
     u32 destAddr = bpmem.copyTexDest << 5;
     u32 destStride = bpmem.copyDestStride << 5;

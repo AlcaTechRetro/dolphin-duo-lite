@@ -168,6 +168,8 @@
     <string name="show_titles_in_game_list">Show Titles</string>
     <string name="change_theme">Change App Theme</string>
     <string name="change_theme_mode">Change Theme Mode</string>
+    <string name="second_screen">Use the Second Screen</string>
+    <string name="second_screen_description">On devices with two screens, moves the map and similar parts from the game picture to the other screen. Works only in supported games.</string>
     <string name="use_black_backgrounds">Use Black Backgrounds</string>
     <string name="use_black_backgrounds_description">When using the dark theme, apply black backgrounds.</string>
 

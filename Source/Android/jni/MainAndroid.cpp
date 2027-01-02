@@ -1,10 +1,12 @@
 // Copyright 2003 Dolphin Emulator Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 
+#include <algorithm>
 #include <array>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -62,6 +64,7 @@
 #include "UICommon/GameFile.h"
 #include "UICommon/UICommon.h"
 
+#include "VideoCommon/HudSplit.h"
 #include "VideoCommon/OnScreenDisplay.h"
 #include "VideoCommon/PerformanceMetrics.h"
 #include "VideoCommon/Present.h"
@@ -506,6 +509,40 @@ JNIEXPORT void JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_SurfaceDestr
   }
 
   s_surface_cv.notify_all();
+}
+
+JNIEXPORT void JNICALL
+Java_org_dolphinemu_dolphinemu_NativeLibrary_SetSecondScreenEnabled(JNIEnv*, jclass,
+                                                                    jboolean enabled)
+{
+  HudSplit::SetEnabled(enabled == JNI_TRUE);
+}
+
+JNIEXPORT void JNICALL
+Java_org_dolphinemu_dolphinemu_NativeLibrary_DrawSecondScreen(JNIEnv* env, jclass, jobject surface)
+{
+  static std::vector<u32> picture(HudSplit::WIDTH * HudSplit::HEIGHT);
+  if (!HudSplit::FetchPicture(picture.data(), HudSplit::WIDTH * sizeof(u32)))
+    return;
+
+  ANativeWindow* const window = ANativeWindow_fromSurface(env, surface);
+  if (!window)
+    return;
+  ANativeWindow_Buffer buffer;
+  if (ANativeWindow_setBuffersGeometry(window, HudSplit::WIDTH, HudSplit::HEIGHT,
+                                       WINDOW_FORMAT_RGBX_8888) == 0 &&
+      ANativeWindow_lock(window, &buffer, nullptr) == 0)
+  {
+    const u32 width = std::min<u32>(buffer.width, HudSplit::WIDTH);
+    const u32 height = std::min<u32>(buffer.height, HudSplit::HEIGHT);
+    for (u32 y = 0; y < height; y++)
+    {
+      std::memcpy(static_cast<u32*>(buffer.bits) + y * buffer.stride,
+                  &picture[y * HudSplit::WIDTH], width * sizeof(u32));
+    }
+    ANativeWindow_unlockAndPost(window);
+  }
+  ANativeWindow_release(window);
 }
 
 JNIEXPORT jboolean JNICALL Java_org_dolphinemu_dolphinemu_NativeLibrary_HasSurface(JNIEnv*, jclass)

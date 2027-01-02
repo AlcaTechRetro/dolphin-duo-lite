@@ -109,6 +109,8 @@ add_library(videocommon
   GraphicsModSystem/Runtime/GraphicsModManager.h
   HiresTextures.cpp
   HiresTextures.h
+  HudSplit.cpp
+  HudSplit.h
   IndexGenerator.cpp
   IndexGenerator.h
   LightingShaderGen.cpp

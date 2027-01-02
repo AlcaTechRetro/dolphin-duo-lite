@@ -593,6 +593,15 @@ class SettingsFragmentPresenter(
             )
         )
 
+        sl.add(
+            SwitchSetting(
+                context,
+                BooleanSetting.MAIN_SECOND_SCREEN,
+                R.string.second_screen,
+                R.string.second_screen_description
+            )
+        )
+
         val blackBackgrounds: AbstractBooleanSetting = object : AbstractBooleanSetting {
             override val isOverridden: Boolean
                 get() = BooleanSetting.MAIN_USE_BLACK_BACKGROUNDS.isOverridden
