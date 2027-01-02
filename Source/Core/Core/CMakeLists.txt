@@ -509,6 +509,8 @@ add_library(core
   NetworkCaptureLogger.cpp
   NetworkCaptureLogger.h
   PatchEngine.cpp
+  InputBot.cpp
+  InputBot.h
   PrimeTwinStick.cpp
   PrimeTwinStick.h
   PatchEngine.h

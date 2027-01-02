@@ -16,6 +16,7 @@
 #include "VideoCommon/OnScreenDisplay.h"
 #include "VideoCommon/PerformanceMetrics.h"
 
+#include "Core/InputBot.h"
 #include "Core/AchievementManager.h"
 #include "Core/Config/GraphicsSettings.h"
 #include "Core/Config/MainSettings.h"
@@ -983,7 +984,7 @@ void VideoInterfaceManager::Update(u64 ticks)
   }
 
   // TODO: Find out why skipping interrupts acts as a frameskip
-  if (core_timing.GetVISkip())
+  if (InputBot::OnVISkip(m_system, core_timing.GetVISkip()))
     return;
 
   // Check if we need to assert IR_INT. Note that the granularity of our current horizontal

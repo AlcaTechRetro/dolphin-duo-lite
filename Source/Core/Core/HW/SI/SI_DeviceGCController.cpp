@@ -14,6 +14,7 @@
 #include "Core/HW/SI/SI.h"
 #include "Core/HW/SI/SI_Device.h"
 #include "Core/HW/SystemTimers.h"
+#include "Core/InputBot.h"
 #include "Core/Movie.h"
 #include "Core/NetPlayProto.h"
 #include "Core/PrimeTwinStick.h"
@@ -151,6 +152,7 @@ GCPadStatus CSIDevice_GCController::GetPadStatus()
   }
 
   HandleMoviePadStatus(m_system.GetMovie(), m_device_number, &pad_status);
+  InputBot::OnPadStatus(m_system, m_device_number, &pad_status);
   PrimeTwinStick::OnPadStatus(m_device_number, &pad_status);
 
   // Our GCAdapter code sets PAD_GET_ORIGIN when a new device has been connected.

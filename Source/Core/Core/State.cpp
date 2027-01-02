@@ -43,6 +43,7 @@
 #include "Core/HW/HW.h"
 #include "Core/HW/Memmap.h"
 #include "Core/HW/Wiimote.h"
+#include "Core/InputBot.h"
 #include "Core/Movie.h"
 #include "Core/NetPlayProto.h"
 #include "Core/PowerPC/PowerPC.h"
@@ -813,6 +814,8 @@ static void LoadAsFromCore(Core::System& system, std::string filename)
   // Ensure all data has reached the filesystem before trying to use it.
   s_compress_and_dump_thread.WaitForCompletion();
 
+  filename = InputBot::OnBeforeStateLoad(filename);
+
   // Save temp buffer for undo load state
   auto& movie = system.GetMovie();
   if (!movie.IsJustStartingRecordingInputFromSaveState())
@@ -866,6 +869,8 @@ static void LoadAsFromCore(Core::System& system, std::string filename)
     }
   }
 
+  InputBot::OnAfterStateLoad(system, loaded_successfully);
+
   if (s_on_after_load_callback)
     s_on_after_load_callback();
 }
@@ -898,6 +903,7 @@ void Init(Core::System& system)
 
 void Shutdown()
 {
+  InputBot::Stop();
   s_compress_and_dump_thread.Shutdown();
   s_undo_load_buffer.reset();
   s_flush_unsaved_data_hook.reset();
