@@ -68,6 +68,9 @@ PRIVATE
 )
 
 file(MAKE_DIRECTORY ${PROJECT_SOURCE_DIR}/Source/Android/app/src/main/assets/)
+# Copy again whenever a file in Sys was added or changed, not only when CMake happens to run.
+file(GLOB SYS_GAME_SETTINGS CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/Data/Sys/GameSettings/*.ini)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${SYS_GAME_SETTINGS})
 file(REMOVE_RECURSE ${PROJECT_SOURCE_DIR}/Source/Android/app/src/main/assets/Sys/)
 file(COPY ${PROJECT_SOURCE_DIR}/Data/Sys DESTINATION ${PROJECT_SOURCE_DIR}/Source/Android/app/src/main/assets/)
 

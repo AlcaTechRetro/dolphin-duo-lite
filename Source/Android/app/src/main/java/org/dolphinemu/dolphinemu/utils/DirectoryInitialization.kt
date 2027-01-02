@@ -135,7 +135,9 @@ object DirectoryInitialization {
         val sysDirectory = File(context.filesDir, "Sys")
 
         val preferences = PreferenceManager.getDefaultSharedPreferences(context)
-        val revision = NativeLibrary.GetGitRevision()
+        // The update time is included because builds from uncommitted changes share a revision.
+        val updated = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        val revision = "${NativeLibrary.GetGitRevision()}-$updated"
         if (preferences.getString("sysDirectoryVersion", "") != revision) {
             // There is no extracted Sys directory, or there is a Sys directory from another
             // version of Dolphin that might contain outdated files. Let's (re-)extract Sys.
