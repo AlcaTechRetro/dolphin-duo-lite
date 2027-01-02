@@ -4,7 +4,7 @@ Dolphin Duo Lite is a fork of the [Dolphin](https://github.com/dolphin-emu/dolph
 
 It is based on Dolphin 2612-93 and is not affiliated with the Dolphin Emulator Project.
 
-[Download 1.1](https://github.com/AlcaTechRetro/dolphin-duo-lite/releases/latest) | [Changelog](CHANGELOG.md) | [Performance](docs/duo-lite/performance.md) | [Comparison](#comparison-with-other-emulators) | [Controls](docs/duo-lite/controls.md)
+[Download 1.1.1](https://github.com/AlcaTechRetro/dolphin-duo-lite/releases/latest) | [Changelog](CHANGELOG.md) | [Performance](docs/duo-lite/performance.md) | [Comparison](#comparison-with-other-emulators) | [Controls](docs/duo-lite/controls.md)
 
 <p>
   <img src="docs/duo-lite/screenshots/metroid-prime.jpg" width="32%" alt="Metroid Prime">
@@ -17,49 +17,44 @@ It is based on Dolphin 2612-93 and is not affiliated with the Dolphin Emulator P
 
 Screenshots from the console at native resolution, cropped to 4:3.
 
+## Second screen
+
+<img src="docs/duo-lite/screenshots/mario-kart-two-screens.jpg" width="60%" alt="Mario Kart: Double Dash on both screens">
+
+During a race in Mario Kart: Double Dash, the map and the standings are shown on the lower screen and no longer cover the game. This works in the USA version with one player; other versions and modes are not supported yet. It costs about 1% speed and can be turned off with "Use the Second Screen" in the settings.
+
+On GammaOS, turn on "Dual Screen Mode" for the app in the Control Centre. Otherwise the Control Centre covers the lower screen.
+
 ## Comparison with other emulators
 
-Dolphin Duo Lite against official Dolphin, MMJR and MMJR2, for every game tested so far.
+FPS on the same graphics chip (Adreno 610). Full speed is 60 or 30 in USA versions and mostly 50 or 25 in PAL versions.
 
-FPS. "Full" is the speed the game was made for. PAL games run at 25 or 50 instead of 30 or 60 unless they have a 60 Hz mode.
+| Game | Duo Lite | Dolphin | MMJR | MMJR2 |
+|---|--:|--:|--:|--:|
+| Super Mario Sunshine | 30 USA | - | - | - |
+| Paper Mario: The Thousand-Year Door | 60 USA, 50 PAL | 30-40 PAL [[1]](https://emurank.com/en/games/paper-mario-the-thousand-year-door-nintendo-gamecube) | 25 [[1]](https://emurank.com/en/games/paper-mario-the-thousand-year-door-nintendo-gamecube) | - |
+| F-Zero GX | 48 USA, 48 PAL | 25 PAL* [[2]](https://emurank.com/en/games/f-zero-gx-nintendo-gamecube) | - | - |
+| Mario Kart: Double Dash | 60 USA | - | - | 55-60 PAL [[3]](https://emurank.com/en/games/mario-kart-double-dash-nintendo-gamecube) |
+| Rogue Leader | 59 USA, 49 PAL | - | - | 15-20* |
+| The Wind Waker | 30 USA | - | - | 28-30 PAL [[4]](https://emurank.com/en/games/the-legend-of-zelda-the-wind-waker-nintendo-gamecube) |
+| Twilight Princess, opening | 30 USA | 30 | - | 30 |
+| Metroid Prime | 58 USA | - | - | - |
+| Super Smash Bros. Melee | 60 USA | - | - | - |
+| Resident Evil 4 | 30 USA | - | - | - |
+| Super Monkey Ball | 60 USA | - | - | - |
+| TimeSplitters: Future Perfect | 49 USA | - | - | - |
+| Need for Speed: Underground 2 | 30 PAL | - | - | - |
 
-| Game | Full | Duo Lite | Other emulators, same GPU (Adreno 610) | Result |
-|---|--:|---|---|---|
-| Super Mario Sunshine | 30 | 30 | "A big nope" on Snapdragon 662, no FPS given [[1]](https://www.joeysretrohandhelds.com/reviews/mangmi-air-x-review/) | Ahead |
-| Paper Mario: The Thousand-Year Door | 60 | 60 indoors | Dolphin 2512: 40, or 30-35 in busy areas with the default driver, PAL [[2]](https://emurank.com/en/games/paper-mario-the-thousand-year-door-nintendo-gamecube). MMJR: 25 [[2]](https://emurank.com/en/games/paper-mario-the-thousand-year-door-nintendo-gamecube) | Ahead |
-| Metroid Prime | 60 | 47-53 | Dolphin on the Duo Lite: "plays well enough", FPS fluctuates [[3]](https://gardinerbryant.com/hands-on-with-retroid-pocket-duo-lite-not-quite-magic-but-close/) | No FPS to compare |
-| F-Zero GX | 60 | 21-27 at the race start (1.0), 39 on the paused 30-car grid (1.1), 57 on open track | Dolphin 2509: about half speed, PAL [[4]](https://emurank.com/en/games/f-zero-gx-nintendo-gamecube) | Ahead on open track |
-| Super Smash Bros. Melee | 60 | 59-60 | Dolphin on the Duo Lite: pauses during special attacks, slower above 1x [[5]](https://darylbaxter.com/posts/retroid-pocket-duo-lite-review/) | No FPS to compare |
-| Mario Kart: Double Dash | 60 | 52-59 | MMJR2: 55-60, PAL [[6]](https://emurank.com/en/games/mario-kart-double-dash-nintendo-gamecube). MMJR2, our test: 53 with VBI Skip. Dolphin on the Duo Lite: "not super stable" [[3]](https://gardinerbryant.com/hands-on-with-retroid-pocket-duo-lite-not-quite-magic-but-close/) | Not ahead |
-| The Wind Waker | 30 | 28.5-30 | MMJR2: 28-30, PAL, lag in the first forest [[7]](https://emurank.com/en/games/the-legend-of-zelda-the-wind-waker-nintendo-gamecube) | Equal |
-| Twilight Princess, opening | 30 | 30, wolf scene 25 | MMJR2 and Dolphin 2603a, our test: the same. Dolphin 2606a: 30, then freezes in Link's house [[8]](https://emurank.com/en/games/the-legend-of-zelda-twilight-princess-nintendo-gamecube) | Equal |
-| Rogue Leader | 60 | 56 in the Death Star mission | MMJR2, our test: 25-34% speed in a different mission | Ahead |
-| TimeSplitters: Future Perfect | 60 | 44-47.5 | No report found | Unknown |
-| Resident Evil 4 | 30 | 30 | No report found | Unknown |
-| Super Monkey Ball | 60 | 60 | No report found | Unknown |
+\- No number found. \* Calculated from the reported game speed: about half speed for F-Zero GX, 25-34% for Rogue Leader (our test, in a different mission).
 
-* Ahead: Paper Mario, F-Zero GX on open track, Rogue Leader and Super Mario Sunshine.
-* About equal: The Wind Waker and the Twilight Princess opening.
-* Not ahead: Mario Kart. It is close to the MMJR2 reports. VBI Skip made our speed display show 100%, but the race clock did not run faster, so it is not used.
-* No FPS to compare: Metroid Prime and Super Smash Bros. Melee. Reviewers describe uneven speed in stock Dolphin on the Duo Lite, without numbers.
-* Unknown: TimeSplitters, Resident Evil 4 and Super Monkey Ball.
+Duo Lite numbers are our own, from one short scene per game, so other scenes can be slower. Numbers with a link are player reports with other scenes and settings. The others are our own tests. This is a rough guide, not a benchmark. All results are in [performance.md](docs/duo-lite/performance.md).
 
-Our numbers come from the Retroid Pocket Duo Lite. Most of the others are reports by reviewers and players, so scenes, regions and settings differ. This is a rough guide, not a benchmark.
-
-### Other budget handhelds
+### Other handhelds
 
 | Game | Duo Lite | Other device |
 |---|--:|---|
-| Super Mario Sunshine | 30 | Retroid Pocket 3+ (Tiger T618), Dolphin 2412: 20. AYANEO Pocket Air Mini (Helio G90T), MMJR2: 25 [[9]](https://emurank.com/en/games/super-mario-sunshine-nintendo-gamecube) |
-| Metroid Prime | 47-53 | AYANEO Pocket Air Mini (Helio G90T), Dolphin 2606a: 20 [[10]](https://emurank.com/en/games/metroid-prime-nintendo-gamecube) |
-
-### Notes
-
-* The Adreno 610 reports are from the MANGMI Air X (Snapdragon 662), except where the Duo Lite is named. CPU-Monkey lists the Snapdragon 662 and 665 with the same cores, clock speed and GPU [[11]](https://www.cpu-monkey.com/en/cpu_group-qualcomm_snapdragon_662_665). Other sites list slightly different clocks.
-* Duo Lite numbers were measured from 27 to 29 December 2026 with versions 1.0 and 1.1 and the development builds before them, in short scenes at native resolution. [performance.md](docs/duo-lite/performance.md) lists the results of 1.1.
-* A side-by-side test of Dolphin Duo Lite and MMJR2 in identical scenes has not been done.
-* "Skip EFB Access from CPU" and "Ignore Format Changes", used in the MMJR2 report of 55-60 FPS for Mario Kart, are already on in Dolphin Duo Lite.
-* Sources read on 28 December 2026.
+| Super Mario Sunshine | 30 | 20, Retroid Pocket 3+, Dolphin 2412. 25, AYANEO Pocket Air Mini, MMJR2 [[5]](https://emurank.com/en/games/super-mario-sunshine-nintendo-gamecube) |
+| Metroid Prime | 58 | 20, AYANEO Pocket Air Mini, Dolphin 2606a [[6]](https://emurank.com/en/games/metroid-prime-nintendo-gamecube) |
 
 ## Gains during development
 
@@ -90,9 +85,9 @@ Average FPS in one fixed scene per game. The second table compares the same test
 
 Install `dolphin-duo-lite.apk` from the [releases page](https://github.com/AlcaTechRetro/dolphin-duo-lite/releases/latest). The app uses its own ID, `org.dolphinemu.duo`, and does not replace other Dolphin versions.
 
-The settings and button layouts used for testing are in [docs/duo-lite/config](docs/duo-lite/config). To use them, close the app and copy them to `Android/data/org.dolphinemu.duo/files` with adb.
+The speed settings of the tested games are part of the app. No other files are needed.
 
-Threaded recording, which makes F-Zero GX and Rogue Leader faster, is only on when their files from that folder are used, or when `BackendThreadedRecording = True` is set under `[Video_Settings]` in the game's settings file.
+The button layouts and widescreen options used for testing are optional and are in [docs/duo-lite/config](docs/duo-lite/config). To use them, close the app and copy them to `Android/data/org.dolphinemu.duo/files` with adb.
 
 Save states from other Dolphin versions do not load. Memory card saves can be imported.
 
