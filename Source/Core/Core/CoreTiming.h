@@ -213,6 +213,13 @@ private:
   CPUThreadConfigCallback::ConfigChangedCallbackID m_registered_config_callback_id;
   float m_config_oc_factor = 1.0f;
   float m_config_oc_inv_factor = 1.0f;
+  float m_config_auto_clock_minimum = 1.0f;
+  // Multiplied with the configured overclock factor.
+  float m_auto_clock = 1.0f;
+  TimePoint m_auto_clock_start;
+  DT m_auto_clock_slept{};
+  float m_auto_clock_sum = 0.0f;
+  u32 m_auto_clock_count = 0;
   bool m_config_skip_yield_loops = false;
   u64 m_last_yield_idle = 0;
   u64 m_yield_wait_start = 0;
@@ -233,6 +240,7 @@ private:
   void UpdateSpeedLimit(s64 cycle, double new_speed);
   void ResetThrottle(s64 cycle);
   TimePoint CalculateTargetHostTimeInternal(s64 target_cycle);
+  void UpdateAutoClock(TimePoint current_time, TimePoint target_time);
   void UpdateVISkip(TimePoint current_time, TimePoint target_time);
 
   int DowncountToCycles(int downcount) const;

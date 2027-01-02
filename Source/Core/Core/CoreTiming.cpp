@@ -13,6 +13,11 @@
 
 #include <fmt/format.h>
 
+#ifdef ANDROID
+#include <android/log.h>
+#include <sys/system_properties.h>
+#endif
+
 #include "Common/Assert.h"
 #include "Common/ChunkFile.h"
 #include "Common/Logging/Log.h"
@@ -143,6 +148,9 @@ void CoreTimingManager::RefreshConfig()
       (Config::Get(Config::MAIN_VI_OVERCLOCK_ENABLE) ? Config::Get(Config::MAIN_VI_OVERCLOCK) :
                                                        1.0f);
   m_config_oc_inv_factor = 1.0f / m_config_oc_factor;
+  m_config_auto_clock_minimum =
+      std::clamp(Config::Get(Config::MAIN_AUTO_CLOCK_MINIMUM), 0.3f, 1.0f);
+  m_auto_clock = std::max(m_auto_clock, m_config_auto_clock_minimum);
   m_config_sync_on_skip_idle = Config::Get(Config::MAIN_SYNC_ON_SKIP_IDLE);
   m_config_skip_yield_loops = Config::Get(Config::MAIN_SKIP_YIELD_LOOPS);
   m_config_rush_frame_presentation = Config::Get(Config::MAIN_RUSH_FRAME_PRESENTATION);
@@ -358,8 +366,16 @@ void CoreTimingManager::Advance()
 
   int cyclesExecuted = m_globals.slice_length - DowncountToCycles(ppc_state.downcount);
   m_globals.global_timer += cyclesExecuted;
-  m_last_oc_factor = m_config_oc_factor;
-  m_globals.last_OC_factor_inverted = m_config_oc_inv_factor;
+  if (m_auto_clock == 1.0f)
+  {
+    m_last_oc_factor = m_config_oc_factor;
+    m_globals.last_OC_factor_inverted = m_config_oc_inv_factor;
+  }
+  else
+  {
+    m_last_oc_factor = m_config_oc_factor * m_auto_clock;
+    m_globals.last_OC_factor_inverted = 1.0f / m_last_oc_factor;
+  }
   m_globals.slice_length = MAX_SLICE_LENGTH;
 
   m_is_global_timer_sane = true;
@@ -478,6 +494,8 @@ void CoreTimingManager::Throttle(const s64 target_cycle)
 
   TimePoint target_time = CalculateTargetHostTimeInternal(target_cycle);
 
+  UpdateAutoClock(time, target_time);
+
   const TimePoint min_target = time - m_max_fallback;
 
   // "Correct Time Drift" setting prevents timing relaxing.
@@ -520,6 +538,51 @@ void CoreTimingManager::ResetThrottle(s64 cycle)
 {
   m_throttle_reference_cycle = cycle;
   m_throttle_reference_time = Clock::now();
+}
+
+void CoreTimingManager::UpdateAutoClock(TimePoint current_time, TimePoint target_time)
+{
+  if (m_config_auto_clock_minimum >= 1.0f || Core::WantsDeterminism())
+  {
+    m_auto_clock = 1.0f;
+    return;
+  }
+
+  // The time that will be slept is the reserve of the host.
+  if (target_time > current_time)
+    m_auto_clock_slept += target_time - current_time;
+
+  const DT period = current_time - m_auto_clock_start;
+  if (period < DT_ms(40))
+    return;
+
+  const DT lag = current_time - target_time;
+  if (lag > DT_ms(8))
+  {
+    const float step = lag > DT_ms(25) ? 0.12f : 0.06f;
+    m_auto_clock = std::max(m_auto_clock - step, m_config_auto_clock_minimum);
+  }
+  else if (m_auto_clock < 1.0f && m_auto_clock_slept * 10 > period)
+  {
+    // More than 10% reserve. Go back slowly, so the speed does not swing.
+    m_auto_clock = std::min(m_auto_clock + 0.02f, 1.0f);
+  }
+  m_auto_clock_start = current_time;
+  m_auto_clock_slept = {};
+
+  m_auto_clock_sum += m_auto_clock;
+  if (++m_auto_clock_count == 25)
+  {
+    DEBUG_LOG_FMT(CORE, "Automatic clock: {:.2f} on average", m_auto_clock_sum / 25);
+#ifdef ANDROID
+    char value[PROP_VALUE_MAX] = {};
+    __system_property_get("debug.duo.clock", value);
+    if (value[0] == '1')
+      __android_log_print(ANDROID_LOG_INFO, "DuoClock", "%.2f", m_auto_clock_sum / 25);
+#endif
+    m_auto_clock_sum = 0.0f;
+    m_auto_clock_count = 0;
+  }
 }
 
 void CoreTimingManager::UpdateVISkip(TimePoint current_time, TimePoint target_time)
