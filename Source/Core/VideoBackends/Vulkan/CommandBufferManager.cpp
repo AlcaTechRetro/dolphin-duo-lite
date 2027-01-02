@@ -3,6 +3,7 @@
 
 #include "VideoBackends/Vulkan/CommandBufferManager.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 
@@ -200,40 +201,44 @@ VkDescriptorPool CommandBufferManager::CreateDescriptorPool(u32 max_descriptor_s
 
 VkDescriptorSet CommandBufferManager::AllocateDescriptorSet(VkDescriptorSetLayout set_layout)
 {
-  VkDescriptorSet descriptor_set = VK_NULL_HANDLE;
   FrameResources& resources = GetCurrentFrameResources();
-
-  if (!resources.descriptor_pools.empty()) [[likely]]
+  auto entry = std::ranges::find(resources.descriptor_sets, set_layout,
+                                 &FrameResources::DescriptorSets::layout);
+  if (entry == resources.descriptor_sets.end())
   {
-    VkDescriptorSetAllocateInfo allocate_info = {
-        VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr,
-        resources.descriptor_pools[resources.current_descriptor_pool_index], 1, &set_layout};
+    resources.descriptor_sets.emplace_back().layout = set_layout;
+    entry = resources.descriptor_sets.end() - 1;
+  }
 
-    VkResult res =
-        vkAllocateDescriptorSets(g_vulkan_context->GetDevice(), &allocate_info, &descriptor_set);
-    if (res != VK_SUCCESS &&
-        resources.descriptor_pools.size() > resources.current_descriptor_pool_index + 1)
+  if (entry->used == entry->sets.size()) [[unlikely]]
+  {
+    std::array<VkDescriptorSetLayout, DESCRIPTOR_SETS_PER_ALLOCATION> layouts;
+    layouts.fill(set_layout);
+    std::array<VkDescriptorSet, DESCRIPTOR_SETS_PER_ALLOCATION> sets;
+    const auto allocate = [&] {
+      if (resources.descriptor_pools.empty())
+        return false;
+      const VkDescriptorSetAllocateInfo allocate_info = {
+          VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, nullptr,
+          resources.descriptor_pools.back(), static_cast<u32>(layouts.size()), layouts.data()};
+      return vkAllocateDescriptorSets(g_vulkan_context->GetDevice(), &allocate_info, sets.data()) ==
+             VK_SUCCESS;
+    };
+
+    if (!allocate())
     {
-      // Mark the next descriptor set as active and try again.
-      resources.current_descriptor_pool_index++;
-      descriptor_set = AllocateDescriptorSet(set_layout);
+      // The last pool is full.
+      const VkDescriptorPool descriptor_pool = CreateDescriptorPool(DESCRIPTOR_SETS_PER_POOL);
+      if (descriptor_pool == VK_NULL_HANDLE)
+        return VK_NULL_HANDLE;
+      resources.descriptor_pools.push_back(descriptor_pool);
+      if (!allocate())
+        return VK_NULL_HANDLE;
     }
+    entry->sets.insert(entry->sets.end(), sets.begin(), sets.end());
   }
 
-  if (descriptor_set == VK_NULL_HANDLE) [[unlikely]]
-  {
-    VkDescriptorPool descriptor_pool = CreateDescriptorPool(DESCRIPTOR_SETS_PER_POOL);
-    m_descriptor_set_count += DESCRIPTOR_SETS_PER_POOL;
-    if (descriptor_pool == VK_NULL_HANDLE) [[unlikely]]
-      return VK_NULL_HANDLE;
-
-    resources.descriptor_pools.push_back(descriptor_pool);
-    resources.current_descriptor_pool_index =
-        static_cast<u32>(resources.descriptor_pools.size()) - 1;
-    descriptor_set = AllocateDescriptorSet(set_layout);
-  }
-
-  return descriptor_set;
+  return entry->sets[entry->used++];
 }
 
 bool CommandBufferManager::CreateSubmitThread()
@@ -382,29 +387,9 @@ void CommandBufferManager::SubmitCommandBuffer(bool submit_on_worker_thread,
       cmd_buffer_index = (cmd_buffer_index + 1) % NUM_COMMAND_BUFFERS;
     }
 
-    // Reset the descriptor pools
-    FrameResources& frame_resources = GetCurrentFrameResources();
-
-    if (frame_resources.descriptor_pools.size() == 1) [[likely]]
-    {
-      VkResult res = vkResetDescriptorPool(g_vulkan_context->GetDevice(),
-                                           frame_resources.descriptor_pools[0], 0);
-      if (res != VK_SUCCESS)
-        LOG_VULKAN_ERROR(res, "vkResetDescriptorPool failed: ");
-    }
-    else [[unlikely]]
-    {
-      for (VkDescriptorPool descriptor_pool : frame_resources.descriptor_pools)
-      {
-        vkDestroyDescriptorPool(g_vulkan_context->GetDevice(), descriptor_pool, nullptr);
-      }
-      frame_resources.descriptor_pools.clear();
-      VkDescriptorPool descriptor_pool = CreateDescriptorPool(m_descriptor_set_count);
-      if (descriptor_pool != VK_NULL_HANDLE) [[likely]]
-        frame_resources.descriptor_pools.push_back(descriptor_pool);
-    }
-
-    frame_resources.current_descriptor_pool_index = 0;
+    // The descriptor sets can be written again
+    for (FrameResources::DescriptorSets& entry : GetCurrentFrameResources().descriptor_sets)
+      entry.used = 0;
   }
 
   // Switch to next cmdbuffer.

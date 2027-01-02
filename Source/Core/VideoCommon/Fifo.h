@@ -139,6 +139,9 @@ private:
   u32 m_batch_interruptions = 0;
   int m_config_sync_gpu_max_distance = 0;
   int m_config_sync_gpu_min_distance = 0;
+  // Where the GPU thread wakes up the CPU thread. Lower than the maximum distance, as otherwise both
+  // threads would wake each other up after almost every batch when the GPU is slower.
+  int m_sync_gpu_wakeup_distance = 0;
   float m_config_sync_gpu_overclock = 0.0f;
 
   Core::System& m_system;

@@ -3,7 +3,12 @@
 
 #include "VideoBackends/Vulkan/StateTracker.h"
 
+#include <string>
+
+#include <fmt/format.h>
+
 #include "Common/Assert.h"
+#include "Common/Logging/Log.h"
 
 #include "VideoBackends/Vulkan/CommandBufferManager.h"
 #include "VideoBackends/Vulkan/ObjectCache.h"

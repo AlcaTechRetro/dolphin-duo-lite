@@ -9,6 +9,7 @@
 
 #include "Common/Assert.h"
 #include "Common/FileUtil.h"
+#include "Common/Hash.h"
 #include "Common/MsgHandler.h"
 #include "Core/ConfigManager.h"
 
@@ -130,9 +131,18 @@ void ShaderCache::Shutdown()
 
 const AbstractPipeline* ShaderCache::GetPipelineForUid(const GXPipelineUid& uid)
 {
+  const u64 hash = Common::GetHash64(reinterpret_cast<const u8*>(&uid), sizeof(uid), 0);
+  RecentPipeline& recent = m_recent_gx_pipelines[(hash ^ (hash >> 32)) % m_recent_gx_pipelines.size()];
+  if (recent.entry && !recent.entry->second && recent.uid == uid)
+    return recent.entry->first.get();
+
   auto it = m_gx_pipeline_cache.find(uid);
   if (it != m_gx_pipeline_cache.end() && !it->second.second)
+  {
+    recent.uid = uid;
+    recent.entry = &it->second;
     return it->second.first.get();
+  }
 
   const bool exists_in_cache = it != m_gx_pipeline_cache.end();
   std::unique_ptr<AbstractPipeline> pipeline;
@@ -397,6 +407,8 @@ void ShaderCache::LoadCaches()
 
 void ShaderCache::ClearCaches()
 {
+  for (RecentPipeline& recent : m_recent_gx_pipelines)
+    recent.entry = nullptr;
   ClearPipelineCache(m_gx_pipeline_cache, m_gx_pipeline_disk_cache);
   ClearShaderCache(m_vs_cache);
   ClearShaderCache(m_gs_cache);

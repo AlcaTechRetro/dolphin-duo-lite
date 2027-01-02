@@ -42,6 +42,9 @@ static MMIO::WriteHandlingMethod<u16>* RepositioningWrite(u16* ptr, u16 wmask)
 {
   return MMIO::ComplexWrite<u16>([ptr, wmask](Core::System& system, u32, u16 val) {
     auto& fifo = system.GetCommandProcessor().GetFifo();
+    // The first register which is written when a game switches to another FIFO.
+    if (ptr == MMIO::Utils::LowPart(&fifo.CPBase))
+      system.GetCommandProcessor().FinishOldFifo();
     fifo.CPRepositionCount.fetch_add(1, std::memory_order_seq_cst);
     *ptr = val & wmask;
     fifo.CPRepositionCount.fetch_add(1, std::memory_order_seq_cst);
@@ -586,6 +589,32 @@ void CommandProcessorManager::SetCpStatusRegister()
                 m_cp_status_reg.CommandIdle ? "ON" : "OFF",
                 m_cp_status_reg.OverflowHiWatermark ? "ON" : "OFF",
                 m_cp_status_reg.UnderflowLoWatermark ? "ON" : "OFF");
+}
+
+void CommandProcessorManager::FinishOldFifo()
+{
+  auto& gpu_fifo = m_system.GetFifo();
+  if (!IsOnThread(m_system) || gpu_fifo.UseDeterministicGPUThread() ||
+      m_fifo.bFF_GPReadEnable.load(std::memory_order_relaxed) ||
+      m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed) == 0)
+  {
+    return;
+  }
+
+  // Games send their last commands, disable reads and set the new pointers right away. On hardware
+  // the GPU has read these commands by then. The GPU thread might still be busy with earlier ones,
+  // in which case the rest would be lost, and the next FIFO could start in the middle of a command.
+  gpu_fifo.FlushGpu();
+  constexpr u32 MAX_SIZE = 4096;
+  const u32 distance = m_fifo.CPReadWriteDistance.load(std::memory_order_relaxed);
+  if (distance != 0 && distance <= MAX_SIZE)
+  {
+    m_fifo.bFF_GPReadEnable.store(1, std::memory_order_relaxed);
+    gpu_fifo.RunGpu();
+    gpu_fifo.FlushGpu();
+    m_fifo.bFF_GPReadEnable.store(0, std::memory_order_relaxed);
+    gpu_fifo.FlushGpu();
+  }
 }
 
 void CommandProcessorManager::SetCpControlRegister()

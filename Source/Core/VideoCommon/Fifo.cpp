@@ -14,6 +14,7 @@
 #include "Common/FPURoundMode.h"
 #include "Common/MemoryUtil.h"
 #include "Common/MsgHandler.h"
+#include "Common/Thread.h"
 
 #include "Core/Config/MainSettings.h"
 #include "Core/ConfigManager.h"
@@ -48,6 +49,10 @@ void FifoManager::RefreshConfig()
   m_config_sync_gpu = Config::Get(Config::MAIN_SYNC_GPU);
   m_config_sync_gpu_max_distance = Config::Get(Config::MAIN_SYNC_GPU_MAX_DISTANCE);
   m_config_sync_gpu_min_distance = Config::Get(Config::MAIN_SYNC_GPU_MIN_DISTANCE);
+  const s64 sync_gpu_range =
+      s64{m_config_sync_gpu_max_distance} - s64{m_config_sync_gpu_min_distance};
+  m_sync_gpu_wakeup_distance =
+      static_cast<int>(m_config_sync_gpu_max_distance - std::max<s64>(sync_gpu_range, 0) / 8);
   m_config_sync_gpu_overclock = Config::Get(Config::MAIN_SYNC_GPU_OVERCLOCK);
 }
 
@@ -424,8 +429,8 @@ void FifoManager::RunGpuLoop()
             {
               cyclesExecuted = (int)(cyclesExecuted / m_config_sync_gpu_overclock);
               int old = m_sync_ticks.fetch_sub(cyclesExecuted);
-              if (old >= m_config_sync_gpu_max_distance &&
-                  old - (int)cyclesExecuted < m_config_sync_gpu_max_distance)
+              if (old >= m_sync_gpu_wakeup_distance &&
+                  old - (int)cyclesExecuted < m_sync_gpu_wakeup_distance)
               {
                 m_sync_wakeup_event.Set();
               }
@@ -442,7 +447,7 @@ void FifoManager::RunGpuLoop()
           if (m_sync_ticks.load() > 0)
           {
             int old = m_sync_ticks.exchange(0);
-            if (old >= m_config_sync_gpu_max_distance)
+            if (old >= m_sync_gpu_wakeup_distance)
               m_sync_wakeup_event.Set();
           }
 

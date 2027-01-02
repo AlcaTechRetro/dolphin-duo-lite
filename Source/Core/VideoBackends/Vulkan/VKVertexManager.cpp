@@ -4,6 +4,8 @@
 #include "VideoBackends/Vulkan/VKVertexManager.h"
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstring>
 
@@ -222,8 +224,28 @@ void VertexManager::UpdateVertexShaderConstants()
                                    constants.xfmem_dualTexInfo != 0 ||
                                    g_ActiveConfig.bGraphicMods;
 
-  const bool missing_matrices = (needs_transform_matrices && !m_vs_transform_matrices_uploaded) ||
-                                (needs_post_matrices && !m_vs_post_matrices_uploaded);
+  const bool needs_lights = xfmem.color[0].enablelighting || xfmem.color[1].enablelighting ||
+                            xfmem.alpha[0].enablelighting || xfmem.alpha[1].enablelighting ||
+                            g_ActiveConfig.bGraphicMods;
+
+  // Rows of the post-transform matrices which are read by specialized shaders.
+  u64 post_rows = 0;
+  if (needs_post_matrices)
+  {
+    if (g_ActiveConfig.UsingUberShaders() || g_ActiveConfig.bGraphicMods)
+    {
+      post_rows = ~u64{0};
+    }
+    else
+    {
+      for (u32 i = 0; i < std::min<u32>(xfmem.numTexGen.numTexGens, 8); i++)
+        post_rows |= std::rotl(u64{7}, static_cast<int>(xfmem.postMtxInfo[i].index));
+    }
+  }
+
+  const bool missing_matrices = (needs_lights && !m_vs_lights_uploaded) ||
+                                (needs_transform_matrices && !m_vs_transform_matrices_uploaded) ||
+                                (post_rows & ~m_vs_uploaded_post_rows) != 0;
   if ((!vertex_shader_manager.dirty && !missing_matrices) || !ReserveConstantStorage())
     return;
 
@@ -231,9 +253,12 @@ void VertexManager::UpdateVertexShaderConstants()
       UBO_DESCRIPTOR_SET_BINDING_VS, m_uniform_stream_buffer->GetBuffer(),
       m_uniform_stream_buffer->GetCurrentOffset(), sizeof(VertexShaderConstants));
 
+  constexpr size_t lights_start = offsetof(VertexShaderConstants, lights);
+  constexpr size_t lights_end = lights_start + sizeof(VertexShaderConstants::lights);
   constexpr size_t transform_start = offsetof(VertexShaderConstants, transformmatrices);
   constexpr size_t post_start = offsetof(VertexShaderConstants, posttransformmatrices);
   constexpr size_t tail_start = offsetof(VertexShaderConstants, pixelcentercorrection);
+  static_assert(lights_end <= transform_start);
   static_assert(transform_start < post_start && post_start < tail_start);
   static_assert(offsetof(VertexShaderConstants, normalmatrices) > transform_start &&
                 offsetof(VertexShaderConstants, normalmatrices) < post_start);
@@ -243,14 +268,23 @@ void VertexManager::UpdateVertexShaderConstants()
   const auto copy_range = [dst, src](size_t start, size_t end) {
     std::memcpy(dst + start, src + start, end - start);
   };
-  copy_range(0, transform_start);
+  copy_range(0, lights_start);
+  if (needs_lights)
+    copy_range(lights_start, lights_end);
+  copy_range(lights_end, transform_start);
   if (needs_transform_matrices)
     copy_range(transform_start, post_start);
-  if (needs_post_matrices)
-    copy_range(post_start, tail_start);
+  for (u64 rows = post_rows; rows != 0;)
+  {
+    const int first = std::countr_zero(rows);
+    const int count = std::countr_one(rows >> first);
+    copy_range(post_start + first * sizeof(float4), post_start + (first + count) * sizeof(float4));
+    rows &= count == 64 ? 0 : ~(((u64{1} << count) - 1) << first);
+  }
   copy_range(tail_start, sizeof(VertexShaderConstants));
+  m_vs_lights_uploaded = needs_lights;
   m_vs_transform_matrices_uploaded = needs_transform_matrices;
-  m_vs_post_matrices_uploaded = needs_post_matrices;
+  m_vs_uploaded_post_rows = post_rows;
 
   m_uniform_stream_buffer->CommitMemory(sizeof(VertexShaderConstants));
   ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, sizeof(VertexShaderConstants));
@@ -283,16 +317,35 @@ void VertexManager::UpdatePixelShaderConstants()
   if (!ReserveConstantStorage())
     return;
 
-  if (pixel_shader_manager.dirty)
+  const bool needs_ubershader_constants =
+      g_ActiveConfig.UsingUberShaders() || g_ActiveConfig.bGraphicMods;
+  if (pixel_shader_manager.dirty ||
+      (needs_ubershader_constants && !m_ps_ubershader_constants_uploaded))
   {
     StateTracker::GetInstance()->SetGXUniformBuffer(
         UBO_DESCRIPTOR_SET_BINDING_PS, m_uniform_stream_buffer->GetBuffer(),
         m_uniform_stream_buffer->GetCurrentOffset(), sizeof(PixelShaderConstants));
-    std::memcpy(m_uniform_stream_buffer->GetCurrentHostPointer(), &pixel_shader_manager.constants,
-                sizeof(PixelShaderConstants));
+    u8* const dst = m_uniform_stream_buffer->GetCurrentHostPointer();
+    const u8* const src = reinterpret_cast<const u8*>(&pixel_shader_manager.constants);
+    if (needs_ubershader_constants)
+    {
+      std::memcpy(dst, src, sizeof(PixelShaderConstants));
+    }
+    else
+    {
+      // Specialized shaders don't read pack1 and the blending constants, and only one of the konsts.
+      constexpr size_t pack1_start = offsetof(PixelShaderConstants, pack1);
+      constexpr size_t pack2_start = offsetof(PixelShaderConstants, pack2);
+      constexpr size_t konst_start = offsetof(PixelShaderConstants, konst);
+      static_assert(pack1_start < pack2_start && pack2_start < konst_start);
+      std::memcpy(dst, src, pack1_start);
+      std::memcpy(dst + pack2_start, src + pack2_start,
+                  konst_start + 9 * sizeof(int4) - pack2_start);
+    }
     m_uniform_stream_buffer->CommitMemory(sizeof(PixelShaderConstants));
     ADDSTAT(g_stats.this_frame.bytes_uniform_streamed, sizeof(PixelShaderConstants));
     pixel_shader_manager.dirty = false;
+    m_ps_ubershader_constants_uploaded = needs_ubershader_constants;
   }
 
   if (pixel_shader_manager.custom_constants_dirty)
@@ -403,8 +456,10 @@ void VertexManager::UploadAllConstants()
 
   // Clear dirty flags
   vertex_shader_manager.dirty = false;
+  m_vs_lights_uploaded = true;
   m_vs_transform_matrices_uploaded = true;
-  m_vs_post_matrices_uploaded = true;
+  m_vs_uploaded_post_rows = ~u64{0};
+  m_ps_ubershader_constants_uploaded = true;
   geometry_shader_manager.dirty = false;
   pixel_shader_manager.dirty = false;
 }

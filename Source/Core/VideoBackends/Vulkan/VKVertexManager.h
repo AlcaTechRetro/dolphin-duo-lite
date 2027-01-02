@@ -56,7 +56,9 @@ protected:
   u32 m_uniform_buffer_reserve_size = 0;
 
   // Whether the bound vertex constants include the large matrix arrays.
+  bool m_vs_lights_uploaded = false;
   bool m_vs_transform_matrices_uploaded = false;
-  bool m_vs_post_matrices_uploaded = false;
+  u64 m_vs_uploaded_post_rows = 0;
+  bool m_ps_ubershader_constants_uploaded = false;
 };
 }  // namespace Vulkan

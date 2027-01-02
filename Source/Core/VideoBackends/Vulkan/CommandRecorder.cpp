@@ -95,7 +95,8 @@ void Record(ExecuteFunction execute, const Args& args, std::span<const Arrays>..
   X(vkCmdCopyImageToBuffer)                                                                        \
   X(vkCmdCopyImage)                                                                                \
   X(vkCmdBlitImage)                                                                                \
-  X(vkCmdResolveImage)
+  X(vkCmdResolveImage)                                                                             \
+  X(vkUpdateDescriptorSets)
 
 // These must not run while commands which use the objects are still in the queue.
 #define FOR_EACH_WAITING_FUNCTION(X)                                                               \
@@ -423,6 +424,74 @@ VKAPI_ATTR void VKAPI_CALL ResolveImage(VkCommandBuffer cb, VkImage src, VkImage
       ImageToImageArgs{cb, src, dst, src_layout, dst_layout, count, {}}, std::span(regions, count));
 }
 
+size_t GetDescriptorInfoSize(const VkWriteDescriptorSet& write)
+{
+  if (write.pImageInfo)
+    return Align(write.descriptorCount * sizeof(VkDescriptorImageInfo));
+  if (write.pBufferInfo)
+    return Align(write.descriptorCount * sizeof(VkDescriptorBufferInfo));
+  return Align(write.descriptorCount * sizeof(VkBufferView));
+}
+
+// Not a command, but the sets are only used by commands which are recorded afterwards.
+VKAPI_ATTR void VKAPI_CALL UpdateDescriptorSets(VkDevice device, u32 num_writes,
+                                                const VkWriteDescriptorSet* writes, u32 num_copies,
+                                                const VkCopyDescriptorSet* copies)
+{
+  if (num_copies != 0)
+  {
+    g_command_recorder->WaitForIdle();
+    s_driver.vkUpdateDescriptorSets(device, num_writes, writes, num_copies, copies);
+    return;
+  }
+
+  struct Args
+  {
+    VkDevice device;
+    u32 num_writes;
+  };
+  size_t size =
+      sizeof(Header) + Align(sizeof(Args)) + Align(num_writes * sizeof(VkWriteDescriptorSet));
+  for (u32 i = 0; i < num_writes; i++)
+    size += GetDescriptorInfoSize(writes[i]);
+
+  const auto execute = [](const std::byte* data) {
+    const Args& a = *ReadArray<Args>(data, 1);
+    // The queue belongs to this thread until the command is done, so set the pointers in place.
+    auto* const writes_ =
+        const_cast<VkWriteDescriptorSet*>(ReadArray<VkWriteDescriptorSet>(data, a.num_writes));
+    for (u32 i = 0; i < a.num_writes; i++)
+    {
+      VkWriteDescriptorSet& write = writes_[i];
+      if (write.pImageInfo)
+        write.pImageInfo = ReadArray<VkDescriptorImageInfo>(data, write.descriptorCount);
+      else if (write.pBufferInfo)
+        write.pBufferInfo = ReadArray<VkDescriptorBufferInfo>(data, write.descriptorCount);
+      else
+        write.pTexelBufferView = ReadArray<VkBufferView>(data, write.descriptorCount);
+    }
+    s_driver.vkUpdateDescriptorSets(a.device, a.num_writes, writes_, 0, nullptr);
+  };
+
+  std::byte* dst = g_command_recorder->Reserve(size);
+  const Header header{execute, size};
+  std::memcpy(dst, &header, sizeof(header));
+  const Args args{device, num_writes};
+  dst = WriteArray(dst + sizeof(header), &args, 1);
+  dst = WriteArray(dst, writes, num_writes);
+  for (u32 i = 0; i < num_writes; i++)
+  {
+    ASSERT(writes[i].pNext == nullptr);
+    if (writes[i].pImageInfo)
+      dst = WriteArray(dst, writes[i].pImageInfo, writes[i].descriptorCount);
+    else if (writes[i].pBufferInfo)
+      dst = WriteArray(dst, writes[i].pBufferInfo, writes[i].descriptorCount);
+    else
+      dst = WriteArray(dst, writes[i].pTexelBufferView, writes[i].descriptorCount);
+  }
+  g_command_recorder->Commit();
+}
+
 void ReplaceFunctions()
 {
 #define X(name) s_driver.name = ::name;
@@ -451,6 +520,7 @@ void ReplaceFunctions()
   ::vkCmdCopyImage = CopyImage;
   ::vkCmdBlitImage = BlitImage;
   ::vkCmdResolveImage = ResolveImage;
+  ::vkUpdateDescriptorSets = UpdateDescriptorSets;
 }
 
 void RestoreFunctions()

@@ -53,12 +53,25 @@ public:
 
   PixelShaderConstants constants{};
   bool dirty = false;
+  // Only constants which specialized shaders don't read have changed.
+  bool ubershader_dirty = false;
 
   // Constants for custom shaders
   std::span<u8> custom_constants;
   bool custom_constants_dirty = false;
 
 private:
+  // Games often write the same values again, which must not cause another upload.
+  template <typename T, typename U>
+  void Set(T& constant, const U& value)
+  {
+    const T new_value = static_cast<T>(value);
+    if (constant == new_value)
+      return;
+    constant = new_value;
+    dirty = true;
+  }
+
   bool m_fog_range_adjusted_changed = false;
   bool m_viewport_changed = false;
   bool m_indirect_dirty = false;

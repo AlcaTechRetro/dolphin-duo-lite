@@ -106,7 +106,8 @@ private:
 
   VkDescriptorPool CreateDescriptorPool(u32 descriptor_sizes);
 
-  const u32 DESCRIPTOR_SETS_PER_POOL = 1024;
+  static constexpr u32 DESCRIPTOR_SETS_PER_POOL = 1024;
+  static constexpr u32 DESCRIPTOR_SETS_PER_ALLOCATION = 16;
 
   struct CmdBufferResources
   {
@@ -127,7 +128,16 @@ private:
   struct FrameResources
   {
     std::vector<VkDescriptorPool> descriptor_pools;
-    u32 current_descriptor_pool_index = 0;
+
+    // The sets are never freed, but written again once the GPU is done with the frame. Allocating
+    // them is expensive in some drivers.
+    struct DescriptorSets
+    {
+      VkDescriptorSetLayout layout = VK_NULL_HANDLE;
+      size_t used = 0;
+      std::vector<VkDescriptorSet> sets;
+    };
+    std::vector<DescriptorSets> descriptor_sets;
   };
 
   FrameResources& GetCurrentFrameResources() { return m_frame_resources[m_current_frame]; }
@@ -159,7 +169,6 @@ private:
   VkResult m_last_present_result = VK_SUCCESS;
   bool m_use_threaded_submission = false;
   bool m_use_threaded_recording = false;
-  u32 m_descriptor_set_count = DESCRIPTOR_SETS_PER_POOL;
 };
 
 extern std::unique_ptr<CommandBufferManager> g_command_buffer_mgr;

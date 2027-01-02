@@ -46,7 +46,7 @@ public:
 private:
   static constexpr size_t QUEUE_SIZE = 1024 * 1024;
   // Waking up the thread is expensive, so let some commands accumulate first.
-  static constexpr u64 WAKE_UP_SIZE = 4096;
+  static constexpr u64 WAKE_UP_SIZE = 16384;
 
   void ThreadLoop();
   void WakeUp();

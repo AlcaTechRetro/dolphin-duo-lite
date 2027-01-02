@@ -102,34 +102,34 @@ void PixelShaderManager::SetConstants()
       // they are the coefficients from the center to the border of the screen
       // so to simplify I use the hi coefficient as K in the shader taking 256 as the scale
       // TODO: Shouldn't this be EFBToScaledXf?
-      constants.fogf[2] = ScreenSpaceCenter;
-      constants.fogf[3] = static_cast<float>(
-          g_framebuffer_manager->EFBToScaledX(static_cast<int>(2.0f * xfmem.viewport.wd)));
+      Set(constants.fogf[2], ScreenSpaceCenter);
+      Set(constants.fogf[3], g_framebuffer_manager->EFBToScaledX(
+                                 static_cast<int>(2.0f * xfmem.viewport.wd)));
 
       for (size_t i = 0, vec_index = 0; i < std::size(bpmem.fogRange.K); i++)
       {
         constexpr float scale = 4.0f;
-        constants.fogrange[vec_index / 4][vec_index % 4] = bpmem.fogRange.K[i].GetValue(0) * scale;
+        Set(constants.fogrange[vec_index / 4][vec_index % 4],
+            bpmem.fogRange.K[i].GetValue(0) * scale);
         vec_index++;
-        constants.fogrange[vec_index / 4][vec_index % 4] = bpmem.fogRange.K[i].GetValue(1) * scale;
+        Set(constants.fogrange[vec_index / 4][vec_index % 4],
+            bpmem.fogRange.K[i].GetValue(1) * scale);
         vec_index++;
       }
     }
     else
     {
-      constants.fogf[2] = 0;
-      constants.fogf[3] = 1;
+      Set(constants.fogf[2], 0);
+      Set(constants.fogf[3], 1);
     }
-    dirty = true;
 
     m_fog_range_adjusted_changed = false;
   }
 
   if (m_viewport_changed)
   {
-    constants.zbias[1][0] = (s32)xfmem.viewport.farZ;
-    constants.zbias[1][1] = (s32)xfmem.viewport.zRange;
-    dirty = true;
+    Set(constants.zbias[1][0], (s32)xfmem.viewport.farZ);
+    Set(constants.zbias[1][1], (s32)xfmem.viewport.zRange);
     m_viewport_changed = false;
   }
 
@@ -154,7 +154,7 @@ void PixelShaderManager::SetConstants()
             bpmem.tevindref.getTexCoord(stage) | bpmem.tevindref.getTexMap(stage) << 8 | 1 << 16;
     }
 
-    dirty = true;
+    ubershader_dirty = true;
     m_indirect_dirty = false;
   }
 
@@ -173,13 +173,17 @@ void PixelShaderManager::SetConstants()
       dirty = true;
     }
   }
+
+  if (ubershader_dirty && (g_ActiveConfig.UsingUberShaders() || g_ActiveConfig.bGraphicMods))
+    dirty = true;
+  if (dirty)
+    ubershader_dirty = false;
 }
 
 void PixelShaderManager::SetTevColor(int index, int component, s32 value)
 {
   auto& c = constants.colors[index];
-  c[component] = value;
-  dirty = true;
+  Set(c[component], value);
 
   PRIM_LOG("tev color{}: {} {} {} {}", index, c[0], c[1], c[2], c[3]);
 }
@@ -187,8 +191,7 @@ void PixelShaderManager::SetTevColor(int index, int component, s32 value)
 void PixelShaderManager::SetTevKonstColor(int index, int component, s32 value)
 {
   auto& c = constants.kcolors[index];
-  c[component] = value;
-  dirty = true;
+  Set(c[component], value);
 
   // Konst for ubershaders. We build the whole array on cpu so the gpu can do a single indirect
   // access.
@@ -209,7 +212,7 @@ void PixelShaderManager::SetTevOrder(int index, u32 order)
   if (constants.pack2[index][0] != order)
   {
     constants.pack2[index][0] = order;
-    dirty = true;
+    ubershader_dirty = true;
   }
 }
 
@@ -218,7 +221,7 @@ void PixelShaderManager::SetTevKSel(int index, u32 ksel)
   if (constants.pack2[index][1] != ksel)
   {
     constants.pack2[index][1] = ksel;
-    dirty = true;
+    ubershader_dirty = true;
   }
 }
 
@@ -227,7 +230,7 @@ void PixelShaderManager::SetTevCombiner(int index, int alpha, u32 combiner)
   if (constants.pack1[index][alpha] != combiner)
   {
     constants.pack1[index][alpha] = combiner;
-    dirty = true;
+    ubershader_dirty = true;
   }
 }
 
@@ -238,10 +241,9 @@ void PixelShaderManager::SetTevIndirectChanged()
 
 void PixelShaderManager::SetAlpha()
 {
-  constants.alpha[0] = bpmem.alpha_test.ref0;
-  constants.alpha[1] = bpmem.alpha_test.ref1;
-  constants.alpha[3] = static_cast<s32>(bpmem.dstalpha.alpha);
-  dirty = true;
+  Set(constants.alpha[0], u32{bpmem.alpha_test.ref0});
+  Set(constants.alpha[1], u32{bpmem.alpha_test.ref1});
+  Set(constants.alpha[3], u32{bpmem.dstalpha.alpha});
 }
 
 void PixelShaderManager::SetAlphaTestChanged()
@@ -306,10 +308,9 @@ void PixelShaderManager::SetEfbScaleChanged(float scalex, float scaley)
 
 void PixelShaderManager::SetZSlope(float dfdx, float dfdy, float f0)
 {
-  constants.zslope[0] = dfdx;
-  constants.zslope[1] = dfdy;
-  constants.zslope[2] = f0;
-  dirty = true;
+  Set(constants.zslope[0], dfdx);
+  Set(constants.zslope[1], dfdy);
+  Set(constants.zslope[2], f0);
 }
 
 void PixelShaderManager::SetIndTexScaleChanged(bool high)
@@ -381,9 +382,8 @@ void PixelShaderManager::SetZTextureOpChanged()
 void PixelShaderManager::SetTexCoordChanged(u8 texmapid)
 {
   TCoordInfo& tc = bpmem.texcoords[texmapid];
-  constants.texdims[texmapid][2] = tc.s.scale_minus_1 + 1;
-  constants.texdims[texmapid][3] = tc.t.scale_minus_1 + 1;
-  dirty = true;
+  Set(constants.texdims[texmapid][2], tc.s.scale_minus_1 + 1);
+  Set(constants.texdims[texmapid][3], tc.t.scale_minus_1 + 1);
 }
 
 void PixelShaderManager::SetFogColorChanged()

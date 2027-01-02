@@ -226,6 +226,14 @@ private:
 
   // GX Pipeline Caches - .first - pipeline, .second - pending
   std::map<GXPipelineUid, std::pair<std::unique_ptr<AbstractPipeline>, bool>> m_gx_pipeline_cache;
+
+  // Finds the entries for recently used UIDs without searching the map.
+  struct RecentPipeline
+  {
+    GXPipelineUid uid;
+    const std::pair<std::unique_ptr<AbstractPipeline>, bool>* entry = nullptr;
+  };
+  std::array<RecentPipeline, 256> m_recent_gx_pipelines;
   std::map<GXUberPipelineUid, std::pair<std::unique_ptr<AbstractPipeline>, bool>>
       m_gx_uber_pipeline_cache;
   File::IOFile m_gx_pipeline_uid_cache_file;
